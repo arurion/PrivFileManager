@@ -128,14 +128,28 @@
                     android:layout_height="3dp"
                     android:indeterminate="true" />
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
                 <TextView
                     android:id="@+id/loadingText"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="6dp"
                     android:textSize="12sp"
                     android:textColor="?attr/colorOnSurfaceVariant" />
+                <Button
+                    android:id="@+id/loadingCancel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="キャンセル"
+                    android:visibility="gone" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- 新規作成の主要な導線。ピッカー時は保存確定/複数選択確定に切り替わる -->

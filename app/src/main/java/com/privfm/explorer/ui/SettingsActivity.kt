@@ -19,6 +19,7 @@ import com.privfm.explorer.util.ColorSource
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.ListDensity
 import com.privfm.explorer.util.ListFontScale
+import com.privfm.explorer.util.SystemBarMode
 import com.privfm.explorer.util.ThemeMode
 import com.privfm.explorer.util.ViewMode
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -187,6 +188,14 @@ class SettingsActivity : AppCompatActivity() {
                 container, "カスタム色",
                 String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF)
             ) { showCustomColorDialog() }
+        }
+        addChoiceRow(container, "システムバーのアイコン", AppPreferences.systemBarMode.label) {
+            choose("システムバーのアイコン", SystemBarMode.entries.map { it.label },
+                SystemBarMode.entries.indexOf(AppPreferences.systemBarMode)) { picked ->
+                AppPreferences.systemBarMode = SystemBarMode.entries[picked]
+                GlassTheme.apply(this)
+                buildAppearanceSettings()
+            }
         }
         addSwitchRow(container, "ガラス効果(半透明の枠と本体)", AppPreferences.glassEffect) {
             AppPreferences.glassEffect = it

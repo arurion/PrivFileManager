@@ -19,10 +19,17 @@ import com.privfm.explorer.R
 object GlassTheme {
 
     fun apply(activity: Activity) {
-        val night = UiTheme.isNight(activity)
-        androidx.core.view.WindowCompat.getInsetsController(
+        // システムバー調光: 自動は背景輝度(テーマ明暗)で判定し、手動上書きも可能
+        val lightBars = when (AppPreferences.systemBarMode) {
+            SystemBarMode.AUTO -> !UiTheme.isNight(activity)
+            SystemBarMode.DARK_ICONS -> true
+            SystemBarMode.LIGHT_ICONS -> false
+        }
+        val controller = androidx.core.view.WindowCompat.getInsetsController(
             activity.window, activity.window.decorView
-        ).isAppearanceLightNavigationBars = !night
+        )
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         applyTo(activity, root, AppPreferences.glassEffect)
     }

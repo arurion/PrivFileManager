@@ -46,7 +46,8 @@ class FileAdapter(
         val iconView: ImageView,
         val iconTapArea: View,
         val nameView: TextView,
-        val metaView: TextView
+        val metaView: TextView,
+        val sizeView: TextView? = null
     ) : RecyclerView.ViewHolder(itemView)
 
     fun submitList(newItems: List<FileEntry>) {
@@ -80,7 +81,7 @@ class FileAdapter(
             VH(b.root, b.iconView, b.iconTapArea, b.nameView, b.metaView)
         } else {
             val b = ItemFileBinding.inflate(inflater, parent, false)
-            VH(b.root, b.iconView, b.iconTapArea, b.nameView, b.metaView)
+            VH(b.root, b.iconView, b.iconTapArea, b.nameView, b.metaView, b.sizeView)
         }
     }
 
@@ -96,6 +97,7 @@ class FileAdapter(
             )
             holder.nameView.text = context.getString(R.string.up_directory)
             holder.metaView.text = ""
+            holder.sizeView?.text = ""
             holder.itemView.background = null
             holder.itemView.isSelected = false
             holder.itemView.contentDescription = context.getString(R.string.up_directory)
@@ -124,7 +126,12 @@ class FileAdapter(
         }
 
         holder.nameView.text = entry.name
-        holder.metaView.text = metaLabel(entry)
+        holder.metaView.text = metaLabel(entry, includeSize = holder.sizeView == null)
+        holder.sizeView?.text = if (AppPreferences.showSize && !entry.isDirectory) {
+            humanReadableSize(entry.sizeBytes)
+        } else {
+            ""
+        }
 
         holder.itemView.setBackgroundResource(
             if (selected) R.drawable.bg_selected_row else 0
@@ -158,6 +165,7 @@ class FileAdapter(
             TypedValue.COMPLEX_UNIT_SP, if (grid) font.nameSp - 2f else font.nameSp
         )
         holder.metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, font.metaSp)
+        holder.sizeView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, font.metaSp)
         if (!grid) {
             val minHeightDp = when (density) {
                 ListDensity.COMPACT -> 44
@@ -185,7 +193,7 @@ class FileAdapter(
         }
     }
 
-    private fun metaLabel(entry: FileEntry): String {
+    private fun metaLabel(entry: FileEntry, includeSize: Boolean = true): String {
         val parts = mutableListOf<String>()
         if (AppPreferences.showPermissions && entry.permissions.isNotBlank()) {
             parts += entry.permissions
@@ -193,7 +201,7 @@ class FileAdapter(
         if (AppPreferences.showOwner && entry.owner.isNotBlank()) {
             parts += "${entry.owner}:${entry.group}"
         }
-        if (AppPreferences.showSize && !entry.isDirectory) {
+        if (includeSize && AppPreferences.showSize && !entry.isDirectory) {
             parts += humanReadableSize(entry.sizeBytes)
         }
         if (AppPreferences.showDate && entry.lastModifiedMillis > 0) {

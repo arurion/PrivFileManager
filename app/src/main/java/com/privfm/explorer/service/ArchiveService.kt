@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -40,10 +41,15 @@ class ArchiveService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + job)
     private val mutex = Mutex()
     private val activeJobs = AtomicInteger(0)
+    private val cancelFlags = mutableListOf<AtomicBoolean>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            synchronized(cancelFlags) { cancelFlags.forEach { it.set(true) } }
+            return START_NOT_STICKY
+        }
         ensureChannel()
         startForeground(NOTIFICATION_ID, buildNotification("処理を実行しています…", ongoing = true))
 
@@ -54,6 +60,15 @@ class ArchiveService : Service() {
         val refreshPath = intent?.getStringExtra(EXTRA_REFRESH_PATH)
         val level = intent?.getIntExtra(EXTRA_LEVEL, -1) ?: -1
         val deleteAfter = intent?.getBooleanExtra(EXTRA_DELETE_AFTER, false) ?: false
+        val password = intent?.getStringExtra(EXTRA_PASSWORD)
+        val encryption = ArchiveUtil.Encryption.entries.find {
+            it.name == intent?.getStringExtra(EXTRA_ENCRYPTION)
+        } ?: ArchiveUtil.Encryption.NONE
+        val splitBytes = intent?.getLongExtra(EXTRA_SPLIT_BYTES, 0L) ?: 0L
+        val formatName = intent?.getStringExtra(EXTRA_FORMAT)
+        val onlyEntry = intent?.getStringExtra(EXTRA_ONLY_ENTRY)
+        val cancelFlag = AtomicBoolean(false)
+        synchronized(cancelFlags) { cancelFlags += cancelFlag }
         // 圧縮対象は開始時点で取り出して空にする(後続ジョブとの差し替わり防止)
         val entries = if (action == ACTION_COMPRESS) ClipboardHolder.takeArchiveTargets() else emptyList()
         activeJobs.incrementAndGet()
@@ -61,7 +76,10 @@ class ArchiveService : Service() {
         scope.launch {
             val result: Result<Unit> = try {
                 mutex.withLock {
-                    runJob(action, runAsPackage, sourcePath, destPath, entries, level, deleteAfter)
+                    runJob(
+                        action, runAsPackage, sourcePath, destPath, entries, level, deleteAfter,
+                        password, encryption, splitBytes, formatName, onlyEntry, cancelFlag
+                    )
                 }
             } catch (e: Throwable) {
                 // OutOfMemoryError等でも前景サービスを残さず失敗として通知する
@@ -76,6 +94,7 @@ class ArchiveService : Service() {
             }
             sendBroadcast(resultIntent)
 
+            synchronized(cancelFlags) { cancelFlags -= cancelFlag }
             val remaining = activeJobs.decrementAndGet()
             val nm = getSystemService(NotificationManager::class.java)
             if (remaining <= 0) {
@@ -106,7 +125,13 @@ class ArchiveService : Service() {
         destPath: String?,
         entries: List<com.privfm.explorer.fs.FileEntry>,
         level: Int = -1,
-        deleteAfter: Boolean = false
+        deleteAfter: Boolean = false,
+        password: String? = null,
+        encryption: ArchiveUtil.Encryption = ArchiveUtil.Encryption.NONE,
+        splitBytes: Long = 0L,
+        formatName: String? = null,
+        onlyEntry: String? = null,
+        cancelFlag: AtomicBoolean = AtomicBoolean(false)
     ): Result<Unit> {
         if (destPath.isNullOrBlank()) {
             return Result.failure(IllegalArgumentException("出力先が指定されていません"))
@@ -134,8 +159,18 @@ class ArchiveService : Service() {
                 if (entries.isEmpty()) {
                     Result.failure(IllegalArgumentException("圧縮対象がありません(プロセス再起動で失われた可能性があります)"))
                 } else {
-                    val format = ArchiveUtil.detectFormat(destPath) ?: ArchiveUtil.Format.ZIP
-                    val result = ArchiveUtil.compress(fs, entries, destPath, format, progress, level)
+                    val format = ArchiveUtil.Format.entries.find { it.name == formatName }
+                        ?: ArchiveUtil.detectFormat(destPath) ?: ArchiveUtil.Format.ZIP
+                    val result = ArchiveUtil.compress(
+                        fs, entries, destPath, format, progress,
+                        ArchiveUtil.CompressOptions(
+                            level = level,
+                            password = password,
+                            encryption = encryption,
+                            splitBytes = splitBytes,
+                            isCancelled = { cancelFlag.get() }
+                        )
+                    )
                     if (result.isSuccess && deleteAfter) {
                         val failed = entries.filter {
                             fs.delete(it.path, recursive = it.isDirectory).isFailure
@@ -152,7 +187,12 @@ class ArchiveService : Service() {
                 if (sourcePath.isNullOrBlank()) {
                     Result.failure(IllegalArgumentException("展開元が指定されていません"))
                 } else {
-                    ArchiveUtil.extract(fs, sourcePath, destPath, progress = progress)
+                    ArchiveUtil.extract(
+                        fs, sourcePath, destPath, progress = progress,
+                        password = password,
+                        isCancelled = { cancelFlag.get() },
+                        onlyEntry = onlyEntry
+                    )
                 }
             }
             else -> Result.failure(IllegalArgumentException("不明な操作: $action"))
@@ -185,6 +225,12 @@ class ArchiveService : Service() {
             .setAutoCancel(!ongoing)
             .setPriority(NotificationCompat.PRIORITY_LOW)
         if (ongoing) {
+            val cancelIntent = PendingIntent.getService(
+                this, 1,
+                Intent(this, ArchiveService::class.java).setAction(ACTION_CANCEL),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "キャンセル", cancelIntent)
             if (progressTotal > 0) {
                 builder.setProgress(progressTotal, progressDone, false)
             } else {
@@ -208,6 +254,7 @@ class ArchiveService : Service() {
     companion object {
         const val ACTION_COMPRESS = "compress"
         const val ACTION_EXTRACT = "extract"
+        const val ACTION_CANCEL = "com.privfm.explorer.ARCHIVE_CANCEL"
 
         const val EXTRA_ACTION = "extra_action"
         const val EXTRA_RUN_AS_PACKAGE = "extra_run_as_package"
@@ -216,6 +263,11 @@ class ArchiveService : Service() {
         const val EXTRA_REFRESH_PATH = "extra_refresh_path"
         const val EXTRA_LEVEL = "extra_level"
         const val EXTRA_DELETE_AFTER = "extra_delete_after"
+        const val EXTRA_PASSWORD = "extra_password"
+        const val EXTRA_ENCRYPTION = "extra_encryption"
+        const val EXTRA_SPLIT_BYTES = "extra_split_bytes"
+        const val EXTRA_FORMAT = "extra_format"
+        const val EXTRA_ONLY_ENTRY = "extra_only_entry"
 
         const val EXTRA_SUCCESS = "extra_success"
         const val EXTRA_MESSAGE = "extra_message"

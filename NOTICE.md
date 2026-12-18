@@ -122,3 +122,11 @@ junrarが依拠するUnRARライセンスは以下を許可・禁止していま
 EGG形式(UnEgg / ESTsoft独自ライセンス)については、標準的なOSSライセンスではなく
 個別の利用制限付きライセンスであり、上記のような純Java実装のOSSポートも
 確認できなかったため、引き続き非対応としています。
+
+
+## 依存ライブラリ
+
+- **zip4j** (https://github.com/srikanth-lingala/zip4j, Apache License 2.0)
+  ZIPのAES-256/ZipCrypto暗号化の作成と、暗号化ZIPの展開に使用。
+- **Apache Commons Compress** (Apache License 2.0)
+  TAR系と7z(作成・展開・AES暗号化)に使用。

@@ -77,6 +77,15 @@ class ArchiveAndSortTest {
         )
     }
 
+    @Test
+    fun splitPartNaming() {
+        assertEquals("/a/b.zip.001", ArchiveUtil.splitPartName("/a/b.zip", 1))
+        assertEquals("/a/b.zip.012", ArchiveUtil.splitPartName("/a/b.zip", 12))
+        assertTrue(ArchiveUtil.isSplitFirstPart("/a/b.zip.001"))
+        assertFalse(ArchiveUtil.isSplitFirstPart("/a/b.zip.002"))
+        assertFalse(ArchiveUtil.isSplitFirstPart("/a/b.zip"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun hexDumpRejectsNonPositiveLineWidth() {
         FileTypeDetector.hexDump(byteArrayOf(1, 2, 3), bytesPerLine = 0)

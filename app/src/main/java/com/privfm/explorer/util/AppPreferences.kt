@@ -45,6 +45,7 @@ object AppPreferences {
     private const val KEY_TOOLBAR_NEW = "toolbar_new"
     private const val KEY_TOOLBAR_PASTE = "toolbar_paste"
     private const val KEY_TOOLBAR_SELECTION = "toolbar_selection"
+    private const val KEY_SYSTEM_BAR = "system_bar_mode"
 
     private var prefsOrNull: SharedPreferences? = null
     private var initialized = false
@@ -250,6 +251,12 @@ object AppPreferences {
         get() = safeBoolean(KEY_TOOLBAR_SELECTION, true)
         set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_SELECTION, value).apply()
 
+    /** システムバーアイコンの明暗。自動は背景輝度(テーマの明暗)で決める */
+    var systemBarMode: SystemBarMode
+        get() = SystemBarMode.entries.find { it.name == safeString(KEY_SYSTEM_BAR, null) }
+            ?: SystemBarMode.AUTO
+        set(value) = prefs.edit().putString(KEY_SYSTEM_BAR, value.name).apply()
+
     /**
      * Shizukuを使わず、ADB(Wireless debugging)へ直接接続するためのホスト/ポート。
      * 端末の「開発者向けオプション > ワイヤレスデバッグ」画面に表示される値を
@@ -299,4 +306,10 @@ enum class ViewMode(val label: String) {
 
 enum class BottomBarOrder(val label: String) {
     STANDARD("標準"), CREATE_FIRST("作成優先"), SELECT_FIRST("選択優先")
+}
+
+enum class SystemBarMode(val label: String) {
+    AUTO("自動(背景に合わせる)"),
+    DARK_ICONS("暗色アイコン(明るい背景用)"),
+    LIGHT_ICONS("明色アイコン(暗い背景用)")
 }

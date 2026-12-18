@@ -149,6 +149,14 @@ class PrivilegedFileSystem(
     fun mkdir(path: String): Result<Unit> =
         unit(exec("mkdir -- ${q(path)}"), "ディレクトリ作成に失敗しました")
 
+    /** 空ディレクトリだけを消す(ロールバック用。中身があれば失敗する) */
+    fun rmdir(path: String): Result<Unit> {
+        if (!ShellQuote.isSafeDestructiveTarget(path)) {
+            return Result.failure(IllegalArgumentException("削除対象として許可できないパスです: $path"))
+        }
+        return unit(exec("rmdir -- ${q(path)}"), "ディレクトリ削除に失敗しました")
+    }
+
     /** 親ディレクトリごと作る(アーカイブ展開先など)。既存でも成功扱い */
     fun mkdirs(path: String): Result<Unit> =
         unit(exec("mkdir -p -- ${q(path)}"), "ディレクトリ作成に失敗しました")

@@ -24,8 +24,8 @@ android {
         applicationId = "com.privfm.explorer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "5.7.0"
+        versionCode = 18
+        versionName = "5.8.0"
     }
 
     signingConfigs {
@@ -82,10 +82,12 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     // アーカイブ対応: いずれも純Java実装でNDK/ネイティブ.soビルド不要
-    //  - Apache Commons Compress (Apache License 2.0): tar / tar.gz / tar.bz2 / 7z(読取)
+    //  - Apache Commons Compress (Apache License 2.0): tar / tar.gz / tar.bz2 / 7z(作成・展開・暗号化)
     //  - junrar (UnRARライセンス): RAR書庫の「読み取り専用」展開のみ。
     //    RAR互換の圧縮アーカイバを作る用途への使用は禁止(ライセンス条項どおり、本アプリも展開専用として扱う)
     implementation("org.apache.commons:commons-compress:1.26.2")
+    // ZIP暗号化(AES-256/ZipCrypto)の作成・展開。zip4j (Apache License 2.0, 約210KB)
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("com.github.junrar:junrar:7.5.5")
     // commons-compressのXZ(.tar.xz)対応に必要
     implementation("org.tukaani:xz:1.9")

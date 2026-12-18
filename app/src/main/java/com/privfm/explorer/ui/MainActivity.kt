@@ -1466,14 +1466,25 @@ class MainActivity : AppCompatActivity() {
     ) {
         binding.loadingOverlay.visibility = android.view.View.VISIBLE
         binding.loadingText.text = "貼り付け中: ${items.size}件"
+        binding.loadingCancel.visibility = android.view.View.VISIBLE
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        binding.loadingCancel.setOnClickListener {
+            cancelFlag.set(true)
+            binding.loadingText.text = "キャンセル中…(作成した分を戻しています)"
+            binding.loadingCancel.isEnabled = false
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             val shell = ShellManager.current()
             val destFs = PrivilegedFileSystem(shell, destRunAs)
             val sourceFs = PrivilegedFileSystem(shell, sourceRunAs)
             val failed = mutableListOf<ClipboardHolder.Entry>()
+            val created = mutableListOf<String>()
+            val moved = mutableListOf<Pair<String, String>>()
             var okCount = 0
             var skipped = 0
+            var cancelled = false
             for (item in items) {
+                if (cancelFlag.get()) { cancelled = true; break }
                 when (decisions[item.path]) {
                     ConflictAction.SKIP -> { skipped++; continue }
                     ConflictAction.REPLACE -> {
@@ -1485,19 +1496,39 @@ class MainActivity : AppCompatActivity() {
                     }
                     else -> Unit
                 }
-                val result = pasteOne(sourceFs, destFs, item, destDir, cutMode, sameContext = sourceRunAs == destRunAs)
-                if (result.isSuccess) okCount++ else failed += item
+                val result = pasteOne(
+                    sourceFs, destFs, item, destDir, cutMode,
+                    sameContext = sourceRunAs == destRunAs,
+                    created = created, moved = moved,
+                    isCancelled = { cancelFlag.get() }
+                )
+                if (result.isSuccess) okCount++ else {
+                    if (cancelFlag.get()) { cancelled = true; break }
+                    failed += item
+                }
+            }
+            if (cancelled) {
+                // ロールバック: 今回作った宛先を消し、移動済みは元の場所へ戻す。
+                // 「置換」で先に消した既存ファイルは戻せない(確認済みの操作のため)。
+                for (path in created.asReversed()) destFs.delete(path, recursive = true)
+                for ((src, dest) in moved.asReversed()) destFs.rename(dest, src)
             }
             withContext(Dispatchers.Main) {
                 binding.loadingOverlay.visibility = android.view.View.GONE
+                binding.loadingCancel.visibility = android.view.View.GONE
+                binding.loadingCancel.isEnabled = true
                 Toast.makeText(
                     this@MainActivity,
-                    "$okCount / ${items.size} 件を貼り付けました" +
-                        (if (skipped > 0) "(スキップ ${skipped}件)" else "") +
-                        if (failed.isNotEmpty()) "(失敗 ${failed.size}件はクリップボードに残しました)" else "",
+                    if (cancelled) {
+                        "貼り付けをキャンセルし、作成した分を戻しました"
+                    } else {
+                        "$okCount / ${items.size} 件を貼り付けました" +
+                            (if (skipped > 0) "(スキップ ${skipped}件)" else "") +
+                            if (failed.isNotEmpty()) "(失敗 ${failed.size}件はクリップボードに残しました)" else ""
+                    },
                     Toast.LENGTH_LONG
                 ).show()
-                if (cutMode) {
+                if (cutMode && !cancelled) {
                     if (failed.isEmpty()) ClipboardHolder.clear()
                     else ClipboardHolder.retainOnly(failed)
                 }
@@ -1514,7 +1545,10 @@ class MainActivity : AppCompatActivity() {
         item: ClipboardHolder.Entry,
         destDir: String,
         cutMode: Boolean,
-        sameContext: Boolean
+        sameContext: Boolean,
+        created: MutableList<String> = mutableListOf(),
+        moved: MutableList<Pair<String, String>> = mutableListOf(),
+        isCancelled: () -> Boolean = { false }
     ): Result<Unit> {
         // フォルダを自身の子孫へ入れる操作は拒否する
         if (item.isDirectory && sameContext &&
@@ -1522,12 +1556,18 @@ class MainActivity : AppCompatActivity() {
         ) {
             return Result.failure(IllegalArgumentException("フォルダを自身の中へ貼り付けできません"))
         }
+        if (isCancelled()) return Result.failure(ArchiveUtil.CancelledException())
         val dest = resolveUniqueDestination(destFs, destDir, item.name)
         if (sameContext) {
-            return if (cutMode) destFs.rename(item.path, dest) else destFs.copy(item.path, dest)
+            return if (cutMode) {
+                destFs.rename(item.path, dest).onSuccess { moved += item.path to dest }
+            } else {
+                created += dest
+                destFs.copy(item.path, dest)
+            }
         }
         // 実行文脈が違う場合(通常領域⇔run-as等)はバイト列で転送する
-        val transfer = transferEntry(sourceFs, destFs, item.path, dest, item.isDirectory)
+        val transfer = transferEntry(sourceFs, destFs, item.path, dest, item.isDirectory, created, isCancelled)
         if (transfer.isFailure) return transfer
         return if (cutMode) sourceFs.delete(item.path, recursive = item.isDirectory)
         else Result.success(Unit)
@@ -1539,18 +1579,24 @@ class MainActivity : AppCompatActivity() {
         destFs: PrivilegedFileSystem,
         srcPath: String,
         destPath: String,
-        isDirectory: Boolean
+        isDirectory: Boolean,
+        created: MutableList<String> = mutableListOf(),
+        isCancelled: () -> Boolean = { false }
     ): Result<Unit> {
+        if (isCancelled()) return Result.failure(ArchiveUtil.CancelledException())
         if (!isDirectory) {
             val bytes = sourceFs.readFile(srcPath).getOrElse { return Result.failure(it) }
+            if (isCancelled()) return Result.failure(ArchiveUtil.CancelledException())
+            created += destPath
             return destFs.writeFile(destPath, bytes)
         }
+        created += destPath
         destFs.mkdir(destPath).getOrElse { return Result.failure(it) }
         val children = sourceFs.listDirectory(srcPath).getOrElse { return Result.failure(it) }
         for (child in children) {
             val result = transferEntry(
                 sourceFs, destFs, child.path,
-                "${destPath.trimEnd('/')}/${child.name}", child.isDirectory
+                "${destPath.trimEnd('/')}/${child.name}", child.isDirectory, created, isCancelled
             )
             if (result.isFailure) return result
         }
@@ -1605,9 +1651,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 圧縮先として選べる形式(RAR/7Zはライセンス上/仕様上、展開専用のため含めない) */
+    /** 圧縮先として選べる形式(RARはライセンス上、展開専用のため含めない) */
     private val compressibleFormats = listOf(
         "ZIP (.zip)" to ArchiveUtil.Format.ZIP,
+        "7z (.7z)" to ArchiveUtil.Format.SEVEN_Z,
         "TAR (.tar)" to ArchiveUtil.Format.TAR,
         "TAR.GZ (.tar.gz)" to ArchiveUtil.Format.TAR_GZ,
         "TAR.BZ2 (.tar.bz2)" to ArchiveUtil.Format.TAR_BZ2,
@@ -1627,7 +1674,7 @@ class MainActivity : AppCompatActivity() {
     private fun compressEntries(targets: List<FileEntry>, afterStart: () -> Unit = {}) {
         if (targets.isEmpty()) return
         // 形式に応じてレベル等の項目を連動表示するカスケードダイアログ。
-        // 暗号化・分割・7z作成は現行ライブラリで未対応のため、無効表示で正直に示す。
+        // 形式ごとに使える項目だけを有効化する(暗号化はZIP/7z、レベルはTAR無効など)。
         val layout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)
@@ -1641,12 +1688,22 @@ class MainActivity : AppCompatActivity() {
 
         var selectedFormat = ArchiveUtil.Format.ZIP
         var selectedLevel = -1
+        var selectedEncryption = ArchiveUtil.Encryption.NONE
+        var selectedSplitBytes = 0L
         val formatLabels = compressibleFormats.map { it.first }
         val formatButton = android.widget.Button(this).apply { text = "形式: ${formatLabels[0]}" }
         val levelButton = android.widget.Button(this)
+        val encryptionButton = android.widget.Button(this)
+        val passwordInput = makeInputField("", "パスワード").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            visibility = android.view.View.GONE
+        }
+        val splitButton = android.widget.Button(this)
         val noteView = android.widget.TextView(this).apply { textSize = 12f }
         fun extOf(format: ArchiveUtil.Format) = when (format) {
             ArchiveUtil.Format.ZIP -> ".zip"
+            ArchiveUtil.Format.SEVEN_Z -> ".7z"
             ArchiveUtil.Format.TAR -> ".tar"
             ArchiveUtil.Format.TAR_GZ -> ".tar.gz"
             ArchiveUtil.Format.TAR_BZ2 -> ".tar.bz2"
@@ -1669,7 +1726,31 @@ class MainActivity : AppCompatActivity() {
                     -1 -> "標準"; 0 -> "無圧縮(Store)"; 1 -> "最速"; 9 -> "最高"; else -> selectedLevel.toString()
                 }
             }
-            noteView.text = "暗号化・分割・7z形式での作成は未対応です(RAR作成はライセンス上行いません)"
+            val encryptionSupported = selectedFormat == ArchiveUtil.Format.ZIP ||
+                selectedFormat == ArchiveUtil.Format.SEVEN_Z
+            if (!encryptionSupported) selectedEncryption = ArchiveUtil.Encryption.NONE
+            if (selectedFormat == ArchiveUtil.Format.SEVEN_Z &&
+                selectedEncryption == ArchiveUtil.Encryption.ZIP_CRYPTO
+            ) {
+                selectedEncryption = ArchiveUtil.Encryption.AES256
+            }
+            encryptionButton.isEnabled = encryptionSupported
+            encryptionButton.text = "暗号化: " + when {
+                !encryptionSupported -> "この形式では未対応"
+                selectedEncryption == ArchiveUtil.Encryption.NONE -> "なし"
+                selectedEncryption == ArchiveUtil.Encryption.AES256 -> "AES-256"
+                else -> "ZipCrypto(互換性優先・弱い)"
+            }
+            passwordInput.visibility = if (selectedEncryption == ArchiveUtil.Encryption.NONE) {
+                android.view.View.GONE
+            } else {
+                android.view.View.VISIBLE
+            }
+            splitButton.text = "分割: " + when (selectedSplitBytes) {
+                0L -> "しない"
+                else -> "${selectedSplitBytes / 1024 / 1024}MBごと (.001, .002…)"
+            }
+            noteView.text = "RAR作成はライセンス上行いません。分割片は先頭(.001)を開くと連結して展開できます"
         }
         formatButton.setOnClickListener {
             MaterialAlertDialogBuilder(this)
@@ -1690,8 +1771,45 @@ class MainActivity : AppCompatActivity() {
                     refreshCascade()
                 }.show()
         }
+        encryptionButton.setOnClickListener {
+            val options = if (selectedFormat == ArchiveUtil.Format.ZIP) {
+                listOf(
+                    "なし" to ArchiveUtil.Encryption.NONE,
+                    "AES-256" to ArchiveUtil.Encryption.AES256,
+                    "ZipCrypto(互換性優先・弱い)" to ArchiveUtil.Encryption.ZIP_CRYPTO
+                )
+            } else {
+                listOf(
+                    "なし" to ArchiveUtil.Encryption.NONE,
+                    "AES-256" to ArchiveUtil.Encryption.AES256
+                )
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("暗号化")
+                .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                    selectedEncryption = options[which].second
+                    refreshCascade()
+                }.show()
+        }
+        splitButton.setOnClickListener {
+            val options = listOf(
+                "分割しない" to 0L,
+                "10MBごと" to 10L * 1024 * 1024,
+                "100MBごと" to 100L * 1024 * 1024,
+                "700MBごと" to 700L * 1024 * 1024
+            )
+            MaterialAlertDialogBuilder(this)
+                .setTitle("分割サイズ")
+                .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                    selectedSplitBytes = options[which].second
+                    refreshCascade()
+                }.show()
+        }
         layout.addView(formatButton)
         layout.addView(levelButton)
+        layout.addView(encryptionButton)
+        layout.addView(passwordInput)
+        layout.addView(splitButton)
         val deleteAfterCheck = android.widget.CheckBox(this).apply {
             text = "圧縮後に元ファイルを削除"
         }
@@ -1715,18 +1833,29 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "アーカイブ名が不正です", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
+                val password = passwordInput.text.toString()
+                if (selectedEncryption != ArchiveUtil.Encryption.NONE && password.isEmpty()) {
+                    Toast.makeText(this, "暗号化にはパスワードが必要です", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 if (individualCheck.isChecked && targets.size > 1) {
                     targets.forEach { target ->
                         val stem = if (target.isDirectory) target.name
                             else target.name.substringBeforeLast('.', target.name)
                         val dest = "${currentPath.trimEnd('/')}/$stem$ext"
-                        startCompress(listOf(target), dest, {}, selectedLevel, deleteAfterCheck.isChecked)
+                        startCompress(
+                            listOf(target), dest, {}, selectedLevel, deleteAfterCheck.isChecked,
+                            selectedFormat, selectedEncryption, password, selectedSplitBytes
+                        )
                     }
                     afterStart()
                 } else {
                     val destPath = "${currentPath.trimEnd('/')}/$name"
                     confirmOverwriteIfExists(destPath) {
-                        startCompress(targets, destPath, afterStart, selectedLevel, deleteAfterCheck.isChecked)
+                        startCompress(
+                            targets, destPath, afterStart, selectedLevel, deleteAfterCheck.isChecked,
+                            selectedFormat, selectedEncryption, password, selectedSplitBytes
+                        )
                     }
                 }
             }
@@ -1739,7 +1868,11 @@ class MainActivity : AppCompatActivity() {
         destPath: String,
         afterStart: () -> Unit,
         level: Int = -1,
-        deleteAfter: Boolean = false
+        deleteAfter: Boolean = false,
+        format: ArchiveUtil.Format = ArchiveUtil.Format.ZIP,
+        encryption: ArchiveUtil.Encryption = ArchiveUtil.Encryption.NONE,
+        password: String = "",
+        splitBytes: Long = 0L
     ) {
         ensureNotificationPermission()
         ClipboardHolder.enqueueArchiveTargets(targets)
@@ -1750,6 +1883,10 @@ class MainActivity : AppCompatActivity() {
             putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
             putExtra(ArchiveService.EXTRA_LEVEL, level)
             putExtra(ArchiveService.EXTRA_DELETE_AFTER, deleteAfter)
+            putExtra(ArchiveService.EXTRA_FORMAT, format.name)
+            putExtra(ArchiveService.EXTRA_ENCRYPTION, encryption.name)
+            if (password.isNotEmpty()) putExtra(ArchiveService.EXTRA_PASSWORD, password)
+            putExtra(ArchiveService.EXTRA_SPLIT_BYTES, splitBytes)
         }
         startForegroundServiceCompat(svcIntent)
         afterStart()
@@ -1808,7 +1945,10 @@ class MainActivity : AppCompatActivity() {
         return if (dot > 0) fileName.substring(0, dot) else fileName.ifEmpty { "extracted" }
     }
 
-    private fun startExtract(entry: FileEntry, destDir: String) {
+    private fun startExtract(
+        entry: FileEntry, destDir: String,
+        password: String? = null, onlyEntry: String? = null
+    ) {
         ensureNotificationPermission()
         val svcIntent = Intent(this, ArchiveService::class.java).apply {
             putExtra(ArchiveService.EXTRA_ACTION, ArchiveService.ACTION_EXTRACT)
@@ -1816,6 +1956,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(ArchiveService.EXTRA_SOURCE_PATH, entry.path)
             putExtra(ArchiveService.EXTRA_DEST_PATH, destDir)
             putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
+            if (!password.isNullOrEmpty()) putExtra(ArchiveService.EXTRA_PASSWORD, password)
+            if (onlyEntry != null) putExtra(ArchiveService.EXTRA_ONLY_ENTRY, onlyEntry)
         }
         startForegroundServiceCompat(svcIntent)
         clearSearch()
@@ -1925,6 +2067,9 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("キャンセル", null)
                 .show()
         })
+        actions.add("パスワード付きで展開…" to {
+            promptArchivePassword { password -> startExtract(entry, currentPath, password) }
+        })
         actions.add("テスト(破損チェック)" to { testArchive(entry, format) })
         if (isApk) {
             actions.add("インストール" to {
@@ -1938,43 +2083,194 @@ class MainActivity : AppCompatActivity() {
         showActionMenu(entry.name, actions.map { it.first }) { which -> actions[which].second() }
     }
 
-    /** アーカイブ内一覧の簡易VFS閲覧(フォルダ単位で絞り込み表示) */
-    private fun browseArchive(entry: FileEntry, format: ArchiveUtil.Format) {
+    private fun promptArchivePassword(onPassword: (String) -> Unit) {
+        val input = makeInputField("", "パスワード").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("アーカイブのパスワード")
+            .setView(input)
+            .setPositiveButton("OK") { _, _ -> onPassword(input.text.toString()) }
+            .setNegativeButton("キャンセル", null)
+            .show()
+    }
+
+    /**
+     * アーカイブ内VFS閲覧。フォルダ単位で辿り、ファイルは個別に開く/展開できる。
+     * パスワード付きで一覧が取れない場合はパスワード入力へ回す。
+     */
+    private fun browseArchive(
+        entry: FileEntry, format: ArchiveUtil.Format,
+        prefix: String = "", password: String? = null
+    ) {
         lifecycleScope.launch(Dispatchers.IO) {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-            val result = ArchiveUtil.listEntries(fs, entry.path, format)
+            val result = ArchiveUtil.listEntries(fs, entry.path, format, password)
             withContext(Dispatchers.Main) {
                 result.onSuccess { entries ->
                     if (entries.isEmpty()) {
                         Toast.makeText(this@MainActivity, "空のアーカイブです", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val labels = entries.map {
-                            (if (it.isDirectory) "[フォルダ] " else "") + it.name +
-                                if (!it.isDirectory && it.sizeBytes >= 0) "  (${formatSizeHuman(it.sizeBytes)})" else ""
-                        }.toTypedArray()
-                        MaterialAlertDialogBuilder(this@MainActivity)
-                            .setTitle("${entry.name} (${entries.size}件)")
-                            .setItems(labels, null)
-                            .setPositiveButton("閉じる", null)
-                            .show()
+                        return@onSuccess
                     }
-                }.onFailure {
-                    Toast.makeText(this@MainActivity, "一覧取得失敗: ${it.message}", Toast.LENGTH_LONG).show()
+                    // prefix直下の子だけを集める(明示フォルダが無い形式でも階層を合成する)
+                    data class Child(val name: String, val fullPath: String, val isDir: Boolean, val size: Long)
+                    val children = linkedMapOf<String, Child>()
+                    for (e in entries) {
+                        val rel = ArchiveUtil.safeEntryPath(e.name) ?: continue
+                        if (prefix.isNotEmpty() && !rel.startsWith("$prefix/")) continue
+                        val rest = if (prefix.isEmpty()) rel else rel.removePrefix("$prefix/")
+                        if (rest.isEmpty()) continue
+                        val first = rest.substringBefore('/')
+                        val isDir = rest.contains('/') || e.isDirectory
+                        val full = if (prefix.isEmpty()) first else "$prefix/$first"
+                        val existing = children[first]
+                        if (existing == null || (isDir && !existing.isDir)) {
+                            children[first] = Child(first, full, isDir, if (isDir) -1 else e.sizeBytes)
+                        }
+                    }
+                    val sorted = children.values.sortedWith(
+                        compareByDescending<Child> { it.isDir }.thenBy { it.name.lowercase() }
+                    )
+                    val labels = mutableListOf<String>()
+                    if (prefix.isNotEmpty()) labels += ".."
+                    labels += sorted.map {
+                        (if (it.isDir) "[フォルダ] " else "") + it.name +
+                            if (!it.isDir && it.size >= 0) "  (${formatSizeHuman(it.size)})" else ""
+                    }
+                    val title = if (prefix.isEmpty()) "${entry.name} (${entries.size}件)"
+                        else "${entry.name} / $prefix"
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle(title)
+                        .setItems(labels.toTypedArray()) { _, which ->
+                            val offset = if (prefix.isNotEmpty()) 1 else 0
+                            if (prefix.isNotEmpty() && which == 0) {
+                                val parent = prefix.substringBeforeLast('/', "")
+                                browseArchive(entry, format, parent, password)
+                            } else {
+                                val child = sorted[which - offset]
+                                if (child.isDir) {
+                                    showArchiveFolderActions(entry, format, child.fullPath, password)
+                                } else {
+                                    showArchiveFileActions(entry, format, child.fullPath, password)
+                                }
+                            }
+                        }
+                        .setPositiveButton("閉じる", null)
+                        .show()
+                }.onFailure { error ->
+                    if (password == null &&
+                        (format == ArchiveUtil.Format.ZIP || format == ArchiveUtil.Format.SEVEN_Z)
+                    ) {
+                        promptArchivePassword { pw -> browseArchive(entry, format, prefix, pw) }
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity, "一覧取得失敗: ${error.message}", Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
     }
 
-    private fun testArchive(entry: FileEntry, format: ArchiveUtil.Format) {
+    private fun showArchiveFolderActions(
+        entry: FileEntry, format: ArchiveUtil.Format, folderPath: String, password: String?
+    ) {
+        val actions = listOf<Pair<String, () -> Unit>>(
+            "開く" to { browseArchive(entry, format, folderPath, password) },
+            "このフォルダだけここに展開" to {
+                startExtract(entry, currentPath, password, onlyEntry = folderPath)
+            }
+        )
+        showActionMenu(folderPath, actions.map { it.first }) { which -> actions[which].second() }
+    }
+
+    private fun showArchiveFileActions(
+        entry: FileEntry, format: ArchiveUtil.Format, filePath: String, password: String?
+    ) {
+        val actions = listOf<Pair<String, () -> Unit>>(
+            "開く" to { openArchiveEntry(entry, format, filePath, password) },
+            "このファイルだけここに展開" to {
+                startExtract(entry, currentPath, password, onlyEntry = filePath)
+            }
+        )
+        showActionMenu(filePath.substringAfterLast('/'), actions.map { it.first }) { which ->
+            actions[which].second()
+        }
+    }
+
+    /** VFS内の1ファイルを取り出して、種別に応じた既定操作で開く */
+    private fun openArchiveEntry(
+        entry: FileEntry, format: ArchiveUtil.Format, filePath: String, password: String?
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val result = ArchiveUtil.readEntry(fs, entry.path, filePath, format, password)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { bytes ->
+                    val name = filePath.substringAfterLast('/')
+                    try {
+                        val cacheFile = ExternalOpener.cacheFile(this@MainActivity, bytes, name)
+                        val head = bytes.copyOfRange(0, minOf(bytes.size, 512))
+                        when {
+                            FileTypeDetector.shouldOpenAsText(name, head) ->
+                                openInternalEditor(cacheFile.absolutePath, null)
+                            FileTypeDetector.iconCategory(name) in listOf(
+                                FileTypeDetector.IconCategory.IMAGE,
+                                FileTypeDetector.IconCategory.VIDEO,
+                                FileTypeDetector.IconCategory.AUDIO,
+                                FileTypeDetector.IconCategory.PDF
+                            ) -> {
+                                val uri = ExternalOpener.uriForCacheFile(this@MainActivity, cacheFile)
+                                val mime = ExternalOpener.mimeTypeFor(name)
+                                if (ExternalOpener.canResolve(this@MainActivity, uri, mime)) {
+                                    startActivity(
+                                        ExternalOpener.buildChooserIntent(
+                                            this@MainActivity, uri, mime, "$name を開く"
+                                        )
+                                    )
+                                } else {
+                                    openBinaryViewer(cacheFile.absolutePath, null)
+                                }
+                            }
+                            else -> openBinaryViewer(cacheFile.absolutePath, null)
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "開けませんでした: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }.onFailure { error ->
+                    if (password == null &&
+                        (format == ArchiveUtil.Format.ZIP || format == ArchiveUtil.Format.SEVEN_Z)
+                    ) {
+                        promptArchivePassword { pw -> openArchiveEntry(entry, format, filePath, pw) }
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity, "取り出し失敗: ${error.message}", Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun testArchive(entry: FileEntry, format: ArchiveUtil.Format, password: String? = null) {
         Toast.makeText(this, "テスト中…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch(Dispatchers.IO) {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-            val result = ArchiveUtil.testArchive(fs, entry.path, format)
+            val result = ArchiveUtil.testArchive(fs, entry.path, format, password)
             withContext(Dispatchers.Main) {
                 result.onSuccess { count ->
                     Toast.makeText(this@MainActivity, "正常です(${count}件)", Toast.LENGTH_LONG).show()
-                }.onFailure {
-                    Toast.makeText(this@MainActivity, "破損の可能性: ${it.message}", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    if (password == null &&
+                        (format == ArchiveUtil.Format.ZIP || format == ArchiveUtil.Format.SEVEN_Z)
+                    ) {
+                        promptArchivePassword { pw -> testArchive(entry, format, pw) }
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity, "破損の可能性: ${error.message}", Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
