@@ -11,6 +11,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
+import org.apache.commons.compress.compressors.gzip.GzipParameters
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
@@ -96,7 +97,8 @@ object ArchiveUtil {
         entries: List<FileEntry>,
         destPath: String,
         format: Format,
-        progress: Progress? = null
+        progress: Progress? = null,
+        level: Int = -1
     ): Result<Unit> {
         if (format == Format.RAR) {
             return Result.failure(UnsupportedOperationException("RAR形式での圧縮はライセンス上サポートしていません(展開専用)"))
@@ -114,7 +116,9 @@ object ArchiveUtil {
             val state = CompressState(progress, entries.size)
             val buffer = ByteArrayOutputStream()
             when (format) {
-                Format.ZIP -> ZipOutputStream(buffer).use { zos ->
+                Format.ZIP -> ZipOutputStream(buffer).apply {
+                    if (level in 0..9) setLevel(level)
+                }.use { zos ->
                     for (entry in entries) {
                         addToZip(fs, zos, entry, entry.name, state)
                         state.topLevelDone++
@@ -126,19 +130,27 @@ object ArchiveUtil {
                         state.topLevelDone++
                     }
                 }
-                Format.TAR_GZ -> TarArchiveOutputStream(GzipCompressorOutputStream(buffer)).use { tos ->
+                Format.TAR_GZ -> TarArchiveOutputStream(
+                    GzipCompressorOutputStream(buffer, GzipParameters().apply {
+                        if (level in 0..9) compressionLevel = level
+                    })
+                ).use { tos ->
                     for (entry in entries) {
                         addToTar(fs, tos, entry, entry.name, state)
                         state.topLevelDone++
                     }
                 }
-                Format.TAR_BZ2 -> TarArchiveOutputStream(BZip2CompressorOutputStream(buffer)).use { tos ->
+                Format.TAR_BZ2 -> TarArchiveOutputStream(
+                    BZip2CompressorOutputStream(buffer, (level.coerceIn(1, 9)).takeIf { level > 0 } ?: 9)
+                ).use { tos ->
                     for (entry in entries) {
                         addToTar(fs, tos, entry, entry.name, state)
                         state.topLevelDone++
                     }
                 }
-                Format.TAR_XZ -> TarArchiveOutputStream(XZCompressorOutputStream(buffer)).use { tos ->
+                Format.TAR_XZ -> TarArchiveOutputStream(
+                    XZCompressorOutputStream(buffer, level.coerceIn(0, 9).takeIf { level >= 0 } ?: 6)
+                ).use { tos ->
                     for (entry in entries) {
                         addToTar(fs, tos, entry, entry.name, state)
                         state.topLevelDone++
@@ -231,6 +243,133 @@ object ArchiveUtil {
             tos.putArchiveEntry(tarEntry)
             tos.write(bytes)
             tos.closeArchiveEntry()
+        }
+    }
+
+
+    data class ArchiveEntryInfo(val name: String, val isDirectory: Boolean, val sizeBytes: Long)
+
+    /** アーカイブ内エントリ一覧(VFS閲覧・テスト用)。展開はしない */
+    fun listEntries(
+        fs: PrivilegedFileSystem, archivePath: String, format: Format? = null
+    ): Result<List<ArchiveEntryInfo>> {
+        return try {
+            val resolved = format ?: detectFormat(archivePath)
+                ?: return Result.failure(IllegalArgumentException("未対応の拡張子です: $archivePath"))
+            val size = fs.fileSize(archivePath).getOrNull()
+            if (size != null && size > MAX_ARCHIVE_BYTES) {
+                return Result.failure(IllegalStateException("アーカイブが大きすぎます"))
+            }
+            val bytes = fs.readFile(archivePath).getOrElse { return Result.failure(it) }
+            val entries = mutableListOf<ArchiveEntryInfo>()
+            when (resolved) {
+                Format.ZIP -> ZipInputStream(bytes.inputStream()).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        entries += ArchiveEntryInfo(e.name, e.isDirectory, e.size)
+                        zis.closeEntry(); e = zis.nextEntry
+                    }
+                }
+                Format.TAR, Format.TAR_GZ, Format.TAR_BZ2, Format.TAR_XZ -> {
+                    val input = when (resolved) {
+                        Format.TAR_GZ -> GzipCompressorInputStream(bytes.inputStream())
+                        Format.TAR_BZ2 -> BZip2CompressorInputStream(bytes.inputStream())
+                        Format.TAR_XZ -> XZCompressorInputStream(bytes.inputStream())
+                        else -> bytes.inputStream()
+                    }
+                    TarArchiveInputStream(input).use { tis ->
+                        var e = tis.nextTarEntry
+                        while (e != null) {
+                            entries += ArchiveEntryInfo(e.name, e.isDirectory, e.size)
+                            e = tis.nextTarEntry
+                        }
+                    }
+                }
+                Format.SEVEN_Z -> SevenZFile(SeekableInMemoryByteChannel(bytes)).use { seven ->
+                    var e = seven.nextEntry
+                    while (e != null) {
+                        entries += ArchiveEntryInfo(e.name, e.isDirectory, e.size)
+                        e = seven.nextEntry
+                    }
+                }
+                Format.RAR -> Archive(ByteArrayInputStream(bytes)).use { archive ->
+                    var h = archive.nextFileHeader()
+                    while (h != null) {
+                        entries += ArchiveEntryInfo(
+                            h.fileNameString.replace('\\', '/'), h.isDirectory, h.fullUnpackSize
+                        )
+                        h = archive.nextFileHeader()
+                    }
+                }
+            }
+            Result.success(entries)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** 全エントリを読み切って破損を検出する。ZIPはCRCも照合する */
+    fun testArchive(
+        fs: PrivilegedFileSystem, archivePath: String, format: Format? = null
+    ): Result<Int> {
+        return try {
+            val resolved = format ?: detectFormat(archivePath)
+                ?: return Result.failure(IllegalArgumentException("未対応の拡張子です: $archivePath"))
+            val bytes = fs.readFile(archivePath).getOrElse { return Result.failure(it) }
+            var count = 0
+            var total = 0L
+            fun consume(data: ByteArray) {
+                total += data.size
+                if (total > MAX_TOTAL_BYTES) throw IOException("展開結果が上限を超えます")
+            }
+            when (resolved) {
+                Format.ZIP -> ZipInputStream(bytes.inputStream()).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        val data = zis.readBytes(); consume(data)
+                        if (!e.isDirectory && e.crc != -1L) {
+                            val crc = java.util.zip.CRC32().apply { update(data) }.value
+                            if (crc != e.crc) throw IOException("CRC不一致: ${e.name}")
+                        }
+                        count++; zis.closeEntry(); e = zis.nextEntry
+                    }
+                }
+                Format.TAR, Format.TAR_GZ, Format.TAR_BZ2, Format.TAR_XZ -> {
+                    val input = when (resolved) {
+                        Format.TAR_GZ -> GzipCompressorInputStream(bytes.inputStream())
+                        Format.TAR_BZ2 -> BZip2CompressorInputStream(bytes.inputStream())
+                        Format.TAR_XZ -> XZCompressorInputStream(bytes.inputStream())
+                        else -> bytes.inputStream()
+                    }
+                    TarArchiveInputStream(input).use { tis ->
+                        var e = tis.nextTarEntry
+                        while (e != null) {
+                            if (e.isFile) consume(tis.readBytes())
+                            count++; e = tis.nextTarEntry
+                        }
+                    }
+                }
+                Format.SEVEN_Z -> SevenZFile(SeekableInMemoryByteChannel(bytes)).use { seven ->
+                    var e = seven.nextEntry
+                    while (e != null) {
+                        if (!e.isDirectory) consume(seven.getInputStream(e).readBytes())
+                        count++; e = seven.nextEntry
+                    }
+                }
+                Format.RAR -> Archive(ByteArrayInputStream(bytes)).use { archive ->
+                    var h = archive.nextFileHeader()
+                    while (h != null) {
+                        if (!h.isDirectory) {
+                            val out = ByteArrayOutputStream()
+                            archive.extractFile(h, out); consume(out.toByteArray())
+                        }
+                        count++; h = archive.nextFileHeader()
+                    }
+                }
+            }
+            Result.success(count)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

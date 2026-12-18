@@ -47,7 +47,8 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.PrivFileManager"
         android:requestLegacyExternalStorage="true"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:enableOnBackInvokedCallback="true">
 
         <activity
             android:name=".ui.MainActivity"

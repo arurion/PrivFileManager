@@ -48,13 +48,14 @@ object ClipboardHolder {
      * サービス側は開始直後に [takeArchiveTargets] で取り出して空にすること
      * (複数ジョブで対象が差し替わる競合と、残留による誤圧縮を防ぐ)。
      */
-    @Volatile
-    var archiveTargets: List<FileEntry> = emptyList()
+    private val archiveTargetQueue = ArrayDeque<List<FileEntry>>()
 
     @Synchronized
-    fun takeArchiveTargets(): List<FileEntry> {
-        val targets = archiveTargets
-        archiveTargets = emptyList()
-        return targets
+    fun enqueueArchiveTargets(targets: List<FileEntry>) {
+        archiveTargetQueue.addLast(targets)
     }
+
+    @Synchronized
+    fun takeArchiveTargets(): List<FileEntry> =
+        if (archiveTargetQueue.isEmpty()) emptyList() else archiveTargetQueue.removeFirst()
 }

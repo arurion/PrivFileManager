@@ -52,6 +52,8 @@ class ArchiveService : Service() {
         val sourcePath = intent?.getStringExtra(EXTRA_SOURCE_PATH)
         val destPath = intent?.getStringExtra(EXTRA_DEST_PATH)
         val refreshPath = intent?.getStringExtra(EXTRA_REFRESH_PATH)
+        val level = intent?.getIntExtra(EXTRA_LEVEL, -1) ?: -1
+        val deleteAfter = intent?.getBooleanExtra(EXTRA_DELETE_AFTER, false) ?: false
         // 圧縮対象は開始時点で取り出して空にする(後続ジョブとの差し替わり防止)
         val entries = if (action == ACTION_COMPRESS) ClipboardHolder.takeArchiveTargets() else emptyList()
         activeJobs.incrementAndGet()
@@ -59,7 +61,7 @@ class ArchiveService : Service() {
         scope.launch {
             val result: Result<Unit> = try {
                 mutex.withLock {
-                    runJob(action, runAsPackage, sourcePath, destPath, entries)
+                    runJob(action, runAsPackage, sourcePath, destPath, entries, level, deleteAfter)
                 }
             } catch (e: Throwable) {
                 // OutOfMemoryError等でも前景サービスを残さず失敗として通知する
@@ -102,7 +104,9 @@ class ArchiveService : Service() {
         runAsPackage: String?,
         sourcePath: String?,
         destPath: String?,
-        entries: List<com.privfm.explorer.fs.FileEntry>
+        entries: List<com.privfm.explorer.fs.FileEntry>,
+        level: Int = -1,
+        deleteAfter: Boolean = false
     ): Result<Unit> {
         if (destPath.isNullOrBlank()) {
             return Result.failure(IllegalArgumentException("出力先が指定されていません"))
@@ -112,7 +116,7 @@ class ArchiveService : Service() {
         var lastNotifyMillis = 0L
         val progress = ArchiveUtil.Progress { done, total, label ->
             val now = System.currentTimeMillis()
-            if (now - lastNotifyMillis >= 500L) {
+            if (now - lastNotifyMillis >= 100L) {
                 lastNotifyMillis = now
                 val text = if (total > 0) {
                     "処理中 $done/$total: $label"
@@ -131,7 +135,17 @@ class ArchiveService : Service() {
                     Result.failure(IllegalArgumentException("圧縮対象がありません(プロセス再起動で失われた可能性があります)"))
                 } else {
                     val format = ArchiveUtil.detectFormat(destPath) ?: ArchiveUtil.Format.ZIP
-                    ArchiveUtil.compress(fs, entries, destPath, format, progress)
+                    val result = ArchiveUtil.compress(fs, entries, destPath, format, progress, level)
+                    if (result.isSuccess && deleteAfter) {
+                        val failed = entries.filter {
+                            fs.delete(it.path, recursive = it.isDirectory).isFailure
+                        }
+                        if (failed.isNotEmpty()) {
+                            Result.failure(
+                                IllegalStateException("圧縮は完了しましたが元ファイル${failed.size}件を削除できませんでした")
+                            )
+                        } else result
+                    } else result
                 }
             }
             ACTION_EXTRACT -> {
@@ -200,6 +214,8 @@ class ArchiveService : Service() {
         const val EXTRA_SOURCE_PATH = "extra_source_path"
         const val EXTRA_DEST_PATH = "extra_dest_path"
         const val EXTRA_REFRESH_PATH = "extra_refresh_path"
+        const val EXTRA_LEVEL = "extra_level"
+        const val EXTRA_DELETE_AFTER = "extra_delete_after"
 
         const val EXTRA_SUCCESS = "extra_success"
         const val EXTRA_MESSAGE = "extra_message"

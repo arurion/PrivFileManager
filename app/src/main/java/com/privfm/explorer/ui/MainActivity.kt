@@ -34,6 +34,7 @@ import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ExternalOpener
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.UiTheme
+import com.privfm.explorer.util.ListDensity
 import com.privfm.explorer.util.ViewMode
 import com.privfm.explorer.util.SafPathResolver
 import com.privfm.explorer.util.TermuxIntegration
@@ -131,6 +132,11 @@ class MainActivity : AppCompatActivity() {
         // (setSelectionMode内で制御)。
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
+        binding.toolbar.setOnClickListener { showStorageDropdown(it) }
+        onBackPressedDispatcher.addCallback(this, object :
+            androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { handleBack() }
+        })
 
         rootPath = intent.getStringExtra(EXTRA_ROOT_PATH) ?: rootPath
         runAsPackage = intent.getStringExtra(EXTRA_RUN_AS_PACKAGE)
@@ -443,6 +449,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_sort -> { showSortDialog(); true }
+            R.id.action_view_sort -> { showViewSortPanel(); true }
             R.id.action_new_folder -> { showCreateDialog(isDirectory = true); true }
             R.id.action_new_file -> { showCreateDialog(isDirectory = false); true }
             R.id.action_paste -> { pasteClipboard(); true }
@@ -452,7 +459,7 @@ class MainActivity : AppCompatActivity() {
             android.R.id.home -> {
                 when {
                     selectionMode -> setSelectionMode(false)
-                    isPickMode || isCreateDocumentMode -> onBackPressed()
+                    isPickMode || isCreateDocumentMode -> handleBack()
                     else -> binding.drawerLayout.openDrawer(binding.navigationView)
                 }
                 true
@@ -500,7 +507,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomUp.setOnClickListener { navigateUp() }
         binding.bottomPaste.setOnClickListener { pasteClipboard() }
         binding.bottomNew.setOnClickListener { showCreateChoiceMenu(it) }
-        binding.bottomSort.setOnClickListener { showSortDialog() }
+        binding.bottomSort.setOnClickListener { showViewSortPanel() }
         binding.bottomSelect.setOnClickListener { setSelectionMode(true) }
         binding.bottomCopy.setOnClickListener {
             copySelectedToClipboard(ClipboardHolder.Mode.COPY)
@@ -738,6 +745,97 @@ class MainActivity : AppCompatActivity() {
                 applyFilterAndSort()
             }
             .show()
+    }
+
+
+    /** 表示＆ソート統合パネル。操作は即時反映し、パネルは閉じない */
+    private fun showViewSortPanel() {
+        val sheet = BottomSheetDialog(this)
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 48)
+        }
+        fun heading(text: String) = android.widget.TextView(this).apply {
+            this.text = text; textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 24, 0, 8)
+        }
+        fun choiceRow(labels: List<String>, selected: () -> Int, onPick: (Int) -> Unit) {
+            val group = android.widget.RadioGroup(this).apply {
+                orientation = android.widget.RadioGroup.HORIZONTAL
+            }
+            labels.forEachIndexed { index, label ->
+                group.addView(android.widget.RadioButton(this).apply {
+                    text = label; id = index + 1; isChecked = index == selected()
+                })
+            }
+            group.setOnCheckedChangeListener { _, checkedId -> onPick(checkedId - 1) }
+            layout.addView(group)
+        }
+        layout.addView(heading("表示形式"))
+        choiceRow(listOf("詳細", "コンパクト", "グリッド"), {
+            when {
+                AppPreferences.viewMode == ViewMode.GRID -> 2
+                AppPreferences.listDensity == ListDensity.COMPACT -> 1
+                else -> 0
+            }
+        }) { picked ->
+            when (picked) {
+                0 -> { AppPreferences.viewMode = ViewMode.LIST
+                       AppPreferences.listDensity = ListDensity.COMFORTABLE }
+                1 -> { AppPreferences.viewMode = ViewMode.LIST
+                       AppPreferences.listDensity = ListDensity.COMPACT }
+                else -> AppPreferences.viewMode = ViewMode.GRID
+            }
+            applyViewMode(); adapter.notifyDataSetChanged()
+        }
+        layout.addView(
+            com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                text = "隠しファイルを表示"; isChecked = AppPreferences.showHiddenFiles
+                setOnCheckedChangeListener { _, checked ->
+                    AppPreferences.showHiddenFiles = checked; applyFilterAndSort()
+                }
+            }
+        )
+        layout.addView(heading("並び順"))
+        val sortModes = listOf(SortMode.NAME, SortMode.SIZE, SortMode.DATE_MODIFIED, SortMode.TYPE)
+        choiceRow(sortModes.map { it.label }, { sortModes.indexOf(sortMode).coerceAtLeast(0) }) { picked ->
+            sortMode = sortModes[picked]; AppPreferences.sortMode = sortMode
+            applyFilterAndSort()
+        }
+        choiceRow(listOf("昇順", "降順"), { if (sortAscending) 0 else 1 }) { picked ->
+            sortAscending = picked == 0; AppPreferences.sortAscending = sortAscending
+            applyFilterAndSort()
+        }
+        sheet.setContentView(layout)
+        sheet.show()
+    }
+
+    /** ツールバータイトルから起点ストレージを切り替える */
+    private fun showStorageDropdown(anchor: android.view.View) {
+        if (isPickMode || isCreateDocumentMode || selectionMode) return
+        val popup = android.widget.PopupMenu(this, anchor)
+        val places = if (runAsPackage != null) {
+            listOf(rootLabel to rootPath)
+        } else {
+            listOf(
+                "内部ストレージ" to "/storage/emulated/0",
+                "Download" to "/storage/emulated/0/Download",
+                "Documents" to "/storage/emulated/0/Documents",
+                "Android/data" to "/storage/emulated/0/Android/data",
+                "デバイスのルート (/)" to "/"
+            ) + AppPreferences.safBookmarks
+        }
+        places.forEachIndexed { index, (label, _) -> popup.menu.add(0, index, index, label) }
+        if (runAsPackage == null) {
+            popup.menu.add(0, places.size, places.size, "debuggableアプリのデータ…")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            if (item.itemId < places.size) loadDirectory(places[item.itemId].second)
+            else startActivity(Intent(this, AppDataBrowserActivity::class.java))
+            true
+        }
+        popup.show()
     }
 
     // ---- クイックアクセス・パス直接指定 ----
@@ -1005,7 +1103,58 @@ class MainActivity : AppCompatActivity() {
         val chkSticky = dialogView.findViewById<android.widget.CheckBox>(R.id.chkSticky)
         chkSetuid.isChecked = perm.getOrNull(2) in listOf('s', 'S')
         chkSetgid.isChecked = perm.getOrNull(5) in listOf('s', 'S')
+
         chkSticky.isChecked = perm.getOrNull(8) in listOf('t', 'T')
+        // チェックボックス ⇔ 8進数入力の双方向同期
+        val octalInput = dialogView.findViewById<android.widget.EditText>(R.id.chmodOctalInput)
+        var syncing = false
+        fun currentOctal(): String {
+            var mode = 0
+            val bits = intArrayOf(0b100, 0b010, 0b001)
+            for (group in 0 until 3) {
+                var v = 0
+                for (b in 0 until 3) if (checks[group * 3 + b].isChecked) v = v or bits[b]
+                mode = mode or (v shl ((2 - group) * 3))
+            }
+            var special = 0
+            if (chkSetuid.isChecked) special = special or 0b100
+            if (chkSetgid.isChecked) special = special or 0b010
+            if (chkSticky.isChecked) special = special or 0b001
+            return if (special != 0) String.format(java.util.Locale.ROOT, "%d%03o", special, mode)
+            else String.format(java.util.Locale.ROOT, "%03o", mode)
+        }
+        fun syncFromChecks() {
+            if (syncing) return
+            syncing = true
+            octalInput.setText(currentOctal())
+            syncing = false
+        }
+        (checks + listOf(chkSetuid, chkSetgid, chkSticky)).forEach { cb ->
+            cb.setOnCheckedChangeListener { _, _ -> syncFromChecks() }
+        }
+        octalInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) = Unit
+            override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) = Unit
+            override fun afterTextChanged(editable: android.text.Editable?) {
+                if (syncing) return
+                val text = editable?.toString()?.trim().orEmpty()
+                if (!text.matches(Regex("[0-7]{3,4}"))) return
+                val padded = text.padStart(4, '0')
+                val special = padded[0].digitToInt()
+                syncing = true
+                chkSetuid.isChecked = special and 0b100 != 0
+                chkSetgid.isChecked = special and 0b010 != 0
+                chkSticky.isChecked = special and 0b001 != 0
+                for (group in 0 until 3) {
+                    val v = padded[group + 1].digitToInt()
+                    checks[group * 3].isChecked = v and 0b100 != 0
+                    checks[group * 3 + 1].isChecked = v and 0b010 != 0
+                    checks[group * 3 + 2].isChecked = v and 0b001 != 0
+                }
+                syncing = false
+            }
+        })
+        syncFromChecks()
 
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.action_change_permissions))
@@ -1238,14 +1387,83 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private enum class ConflictAction { SKIP, REPLACE, RENAME }
+
     private fun pasteClipboard() {
         if (ClipboardHolder.isEmpty()) return
-        // 貼り付け先と実行文脈は開始時点で固定する(処理中の移動で宛先が変わらない)
         val items = ClipboardHolder.items
         val cutMode = ClipboardHolder.mode == ClipboardHolder.Mode.CUT
         val destDir = currentPath
         val destRunAs = runAsPackage
         val sourceRunAs = ClipboardHolder.sourceRunAsPackage
+        lifecycleScope.launch(Dispatchers.IO) {
+            val destFs = PrivilegedFileSystem(ShellManager.current(), destRunAs)
+            val conflicts = items.filter {
+                destFs.exists("${destDir.trimEnd('/')}/${it.name}") &&
+                    !(sourceRunAs == destRunAs &&
+                        ShellQuote.normalizePath(it.path) ==
+                        ShellQuote.normalizePath("${destDir.trimEnd('/')}/${it.name}"))
+            }
+            withContext(Dispatchers.Main) {
+                resolveConflicts(conflicts, 0, mutableMapOf(), null) { decisions, cancelled ->
+                    if (!cancelled) {
+                        executePaste(items, cutMode, destDir, destRunAs, sourceRunAs, decisions)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveConflicts(
+        conflicts: List<ClipboardHolder.Entry>,
+        index: Int,
+        decisions: MutableMap<String, ConflictAction>,
+        applyAll: ConflictAction?,
+        done: (Map<String, ConflictAction>, Boolean) -> Unit
+    ) {
+        if (index >= conflicts.size) { done(decisions, false); return }
+        val item = conflicts[index]
+        if (applyAll != null) {
+            decisions[item.path] = applyAll
+            resolveConflicts(conflicts, index + 1, decisions, applyAll, done)
+            return
+        }
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+        }
+        layout.addView(android.widget.TextView(this).apply {
+            text = "${item.name} は既に存在します。どうしますか?"
+        })
+        val applyAllCheck = android.widget.CheckBox(this).apply {
+            text = "すべてのファイルに適用する"
+        }
+        layout.addView(applyAllCheck)
+        fun choose(action: ConflictAction) {
+            decisions[item.path] = action
+            resolveConflicts(
+                conflicts, index + 1, decisions,
+                if (applyAllCheck.isChecked) action else null, done
+            )
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("上書き確認")
+            .setView(layout)
+            .setPositiveButton("置換") { _, _ -> choose(ConflictAction.REPLACE) }
+            .setNeutralButton("名前を変更") { _, _ -> choose(ConflictAction.RENAME) }
+            .setNegativeButton("スキップ") { _, _ -> choose(ConflictAction.SKIP) }
+            .setOnCancelListener { done(decisions, true) }
+            .show()
+    }
+
+    private fun executePaste(
+        items: List<ClipboardHolder.Entry>,
+        cutMode: Boolean,
+        destDir: String,
+        destRunAs: String?,
+        sourceRunAs: String?,
+        decisions: Map<String, ConflictAction>
+    ) {
         binding.loadingOverlay.visibility = android.view.View.VISIBLE
         binding.loadingText.text = "貼り付け中: ${items.size}件"
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1254,7 +1472,19 @@ class MainActivity : AppCompatActivity() {
             val sourceFs = PrivilegedFileSystem(shell, sourceRunAs)
             val failed = mutableListOf<ClipboardHolder.Entry>()
             var okCount = 0
+            var skipped = 0
             for (item in items) {
+                when (decisions[item.path]) {
+                    ConflictAction.SKIP -> { skipped++; continue }
+                    ConflictAction.REPLACE -> {
+                        val dest = "${destDir.trimEnd('/')}/${item.name}"
+                        val existingIsDir = destFs.isDirectory(dest)
+                        if (destFs.delete(dest, recursive = existingIsDir).isFailure) {
+                            failed += item; continue
+                        }
+                    }
+                    else -> Unit
+                }
                 val result = pasteOne(sourceFs, destFs, item, destDir, cutMode, sameContext = sourceRunAs == destRunAs)
                 if (result.isSuccess) okCount++ else failed += item
             }
@@ -1263,11 +1493,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(
                     this@MainActivity,
                     "$okCount / ${items.size} 件を貼り付けました" +
+                        (if (skipped > 0) "(スキップ ${skipped}件)" else "") +
                         if (failed.isNotEmpty()) "(失敗 ${failed.size}件はクリップボードに残しました)" else "",
                     Toast.LENGTH_LONG
                 ).show()
                 if (cutMode) {
-                    // 一部失敗した切り取りは、残りを再試行できるよう保持する
                     if (failed.isEmpty()) ClipboardHolder.clear()
                     else ClipboardHolder.retainOnly(failed)
                 }
@@ -1396,47 +1626,109 @@ class MainActivity : AppCompatActivity() {
 
     private fun compressEntries(targets: List<FileEntry>, afterStart: () -> Unit = {}) {
         if (targets.isEmpty()) return
-        val labels = compressibleFormats.map { it.first }.toTypedArray()
-        var selectedIndex = 0
+        // 形式に応じてレベル等の項目を連動表示するカスケードダイアログ。
+        // 暗号化・分割・7z作成は現行ライブラリで未対応のため、無効表示で正直に示す。
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+        }
+        val defaultBase = if (targets.size == 1) {
+            if (targets[0].isDirectory) targets[0].name
+            else targets[0].name.substringBeforeLast('.', targets[0].name).ifEmpty { targets[0].name }
+        } else "archive"
+        val nameInput = makeInputField("$defaultBase.zip", "アーカイブ名")
+        layout.addView(nameInput)
+
+        var selectedFormat = ArchiveUtil.Format.ZIP
+        var selectedLevel = -1
+        val formatLabels = compressibleFormats.map { it.first }
+        val formatButton = android.widget.Button(this).apply { text = "形式: ${formatLabels[0]}" }
+        val levelButton = android.widget.Button(this)
+        val noteView = android.widget.TextView(this).apply { textSize = 12f }
+        fun extOf(format: ArchiveUtil.Format) = when (format) {
+            ArchiveUtil.Format.ZIP -> ".zip"
+            ArchiveUtil.Format.TAR -> ".tar"
+            ArchiveUtil.Format.TAR_GZ -> ".tar.gz"
+            ArchiveUtil.Format.TAR_BZ2 -> ".tar.bz2"
+            ArchiveUtil.Format.TAR_XZ -> ".tar.xz"
+            else -> ".zip"
+        }
+        fun refreshCascade() {
+            val ext = extOf(selectedFormat)
+            val current = nameInput.text.toString()
+            val stem = compressibleFormats.map { extOf(it.second) }
+                .firstOrNull { current.endsWith(it) }
+                ?.let { current.dropLast(it.length) } ?: current
+            nameInput.setText(stem + ext)
+            val levelSupported = selectedFormat != ArchiveUtil.Format.TAR
+            levelButton.isEnabled = levelSupported
+            levelButton.text = if (!levelSupported) {
+                "圧縮レベル: TARは無圧縮のため無効"
+            } else {
+                "圧縮レベル: " + when (selectedLevel) {
+                    -1 -> "標準"; 0 -> "無圧縮(Store)"; 1 -> "最速"; 9 -> "最高"; else -> selectedLevel.toString()
+                }
+            }
+            noteView.text = "暗号化・分割・7z形式での作成は未対応です(RAR作成はライセンス上行いません)"
+        }
+        formatButton.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("形式")
+                .setItems(formatLabels.toTypedArray()) { _, which ->
+                    selectedFormat = compressibleFormats[which].second
+                    formatButton.text = "形式: ${formatLabels[which]}"
+                    refreshCascade()
+                }.show()
+        }
+        levelButton.setOnClickListener {
+            val levels = listOf("標準" to -1, "無圧縮(Store)" to 0, "最速" to 1,
+                "高速" to 3, "標準(6)" to 6, "最高" to 9)
+            MaterialAlertDialogBuilder(this)
+                .setTitle("圧縮レベル")
+                .setItems(levels.map { it.first }.toTypedArray()) { _, which ->
+                    selectedLevel = levels[which].second
+                    refreshCascade()
+                }.show()
+        }
+        layout.addView(formatButton)
+        layout.addView(levelButton)
+        val deleteAfterCheck = android.widget.CheckBox(this).apply {
+            text = "圧縮後に元ファイルを削除"
+        }
+        val individualCheck = android.widget.CheckBox(this).apply {
+            text = "個別アーカイブを作成"
+            isEnabled = targets.size > 1
+        }
+        layout.addView(deleteAfterCheck)
+        layout.addView(individualCheck)
+        layout.addView(noteView)
+        refreshCascade()
+
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.action_compress))
-            .setSingleChoiceItems(labels, selectedIndex) { _, which -> selectedIndex = which }
-            .setPositiveButton("次へ") { _, _ ->
-                val format = compressibleFormats[selectedIndex].second
-                val defaultExt = when (format) {
-                    ArchiveUtil.Format.ZIP -> ".zip"
-                    ArchiveUtil.Format.TAR -> ".tar"
-                    ArchiveUtil.Format.TAR_GZ -> ".tar.gz"
-                    ArchiveUtil.Format.TAR_BZ2 -> ".tar.bz2"
-                    ArchiveUtil.Format.TAR_XZ -> ".tar.xz"
-                    else -> ".zip"
+            .setView(layout)
+            .setPositiveButton("圧縮") { _, _ ->
+                val ext = extOf(selectedFormat)
+                val rawName = nameInput.text.toString().trim()
+                val name = if (rawName.endsWith(ext)) rawName else "$rawName$ext"
+                if (!ShellQuote.isValidEntryName(name) || name == ext) {
+                    Toast.makeText(this, "アーカイブ名が不正です", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
                 }
-                val defaultName = if (targets.size == 1) {
-                    // フォルダ名のドットで切り詰めない。ファイルは拡張子だけ除く
-                    if (targets[0].isDirectory) targets[0].name
-                    else targets[0].name.substringBeforeLast('.', targets[0].name)
-                        .ifEmpty { targets[0].name }
-                } else {
-                    "archive"
-                }
-                val input = makeInputField("$defaultName$defaultExt", "アーカイブ名")
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("ファイル名")
-                    .setView(input)
-                    .setPositiveButton("圧縮") { _, _ ->
-                        val rawName = input.text.toString().trim()
-                        val name = rawName.let { if (it.endsWith(defaultExt)) it else "$it$defaultExt" }
-                        if (!ShellQuote.isValidEntryName(name) || name == defaultExt) {
-                            Toast.makeText(this, "アーカイブ名が不正です", Toast.LENGTH_LONG).show()
-                            return@setPositiveButton
-                        }
-                        val destPath = "${currentPath.trimEnd('/')}/$name"
-                        confirmOverwriteIfExists(destPath) {
-                            startCompress(targets, destPath, afterStart)
-                        }
+                if (individualCheck.isChecked && targets.size > 1) {
+                    targets.forEach { target ->
+                        val stem = if (target.isDirectory) target.name
+                            else target.name.substringBeforeLast('.', target.name)
+                        val dest = "${currentPath.trimEnd('/')}/$stem$ext"
+                        startCompress(listOf(target), dest, {}, selectedLevel, deleteAfterCheck.isChecked)
                     }
-                    .setNegativeButton("キャンセル", null)
-                    .show()
+                    afterStart()
+                } else {
+                    val destPath = "${currentPath.trimEnd('/')}/$name"
+                    confirmOverwriteIfExists(destPath) {
+                        startCompress(targets, destPath, afterStart, selectedLevel, deleteAfterCheck.isChecked)
+                    }
+                }
             }
             .setNegativeButton("キャンセル", null)
             .show()
@@ -1445,15 +1737,19 @@ class MainActivity : AppCompatActivity() {
     private fun startCompress(
         targets: List<FileEntry>,
         destPath: String,
-        afterStart: () -> Unit
+        afterStart: () -> Unit,
+        level: Int = -1,
+        deleteAfter: Boolean = false
     ) {
         ensureNotificationPermission()
-        ClipboardHolder.archiveTargets = targets
+        ClipboardHolder.enqueueArchiveTargets(targets)
         val svcIntent = Intent(this, ArchiveService::class.java).apply {
             putExtra(ArchiveService.EXTRA_ACTION, ArchiveService.ACTION_COMPRESS)
             putExtra(ArchiveService.EXTRA_RUN_AS_PACKAGE, runAsPackage)
             putExtra(ArchiveService.EXTRA_DEST_PATH, destPath)
             putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
+            putExtra(ArchiveService.EXTRA_LEVEL, level)
+            putExtra(ArchiveService.EXTRA_DELETE_AFTER, deleteAfter)
         }
         startForegroundServiceCompat(svcIntent)
         afterStart()
@@ -1553,7 +1849,7 @@ class MainActivity : AppCompatActivity() {
                     } else if (isPickMode) {
                         if (allowMultiplePick) toggleSelection(entry) else pickedPath(entry)
                     } else if (!isCreateDocumentMode) {
-                        showOpenWithChooser(entry)
+                        openWithDefaultAction(entry)
                     }
                 }
             }
@@ -1568,7 +1864,120 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (isCreateDocumentMode) return
-        showOpenWithChooser(entry)
+        openWithDefaultAction(entry)
+    }
+
+
+    /**
+     * 既定操作。拡張子だけでなくマジックナンバーで判定し、
+     * アーカイブは専用シート、テキストはエディタ、メディアは外部アプリ、
+     * バイナリはHexビューアへ直接開く。開き方の指定は長押しから。
+     */
+    private fun openWithDefaultAction(entry: FileEntry) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val head = fs.peekFile(entry.path, 512).getOrNull() ?: ByteArray(0)
+            val detected = FileTypeDetector.detectByMagic(head)
+            val archiveFormat = FileTypeDetector.archiveFormatFor(detected, entry.name)
+            withContext(Dispatchers.Main) {
+                when {
+                    archiveFormat != null -> showArchiveSheet(entry, archiveFormat)
+                    detected in listOf(
+                        FileTypeDetector.Detected.PNG, FileTypeDetector.Detected.JPEG,
+                        FileTypeDetector.Detected.GIF, FileTypeDetector.Detected.WEBP,
+                        FileTypeDetector.Detected.MP4, FileTypeDetector.Detected.MP3,
+                        FileTypeDetector.Detected.OGG, FileTypeDetector.Detected.PDF
+                    ) -> openWithSystemChooser(entry, runAsPackage)
+                    FileTypeDetector.shouldOpenAsText(entry.name, head) ->
+                        openInternalEditor(entry.path, runAsPackage)
+                    FileTypeDetector.iconCategory(entry.name) in listOf(
+                        FileTypeDetector.IconCategory.IMAGE, FileTypeDetector.IconCategory.VIDEO,
+                        FileTypeDetector.IconCategory.AUDIO, FileTypeDetector.IconCategory.PDF
+                    ) -> openWithSystemChooser(entry, runAsPackage)
+                    else -> openBinaryViewer(entry.path, runAsPackage)
+                }
+            }
+        }
+    }
+
+    private fun showArchiveSheet(entry: FileEntry, format: ArchiveUtil.Format) {
+        val isApk = entry.name.lowercase().let {
+            it.endsWith(".apk") || it.endsWith(".xapk") || it.endsWith(".apks")
+        }
+        val baseName = archiveBaseName(entry.name)
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions.add("中身を閲覧" to { browseArchive(entry, format) })
+        actions.add("ここに展開" to { startExtract(entry, currentPath) })
+        actions.add("./$baseName/ に展開" to { extractArchive(entry) })
+        actions.add("展開先を指定…" to {
+            val input = makeInputField(currentPath, "展開先ディレクトリ")
+            MaterialAlertDialogBuilder(this)
+                .setTitle("展開先を指定")
+                .setView(input)
+                .setPositiveButton("展開") { _, _ ->
+                    val dest = input.text.toString().trim()
+                    if (dest.isBlank() || dest == "/") {
+                        Toast.makeText(this, "展開先が不正です", Toast.LENGTH_SHORT).show()
+                    } else {
+                        startExtract(entry, dest)
+                    }
+                }
+                .setNegativeButton("キャンセル", null)
+                .show()
+        })
+        actions.add("テスト(破損チェック)" to { testArchive(entry, format) })
+        if (isApk) {
+            actions.add("インストール" to {
+                openWithSystemChooser(
+                    entry, runAsPackage,
+                    mimeOverride = "application/vnd.android.package-archive"
+                )
+            })
+        }
+        actions.add("開き方を指定" to { showOpenWithChooser(entry) })
+        showActionMenu(entry.name, actions.map { it.first }) { which -> actions[which].second() }
+    }
+
+    /** アーカイブ内一覧の簡易VFS閲覧(フォルダ単位で絞り込み表示) */
+    private fun browseArchive(entry: FileEntry, format: ArchiveUtil.Format) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val result = ArchiveUtil.listEntries(fs, entry.path, format)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { entries ->
+                    if (entries.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "空のアーカイブです", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val labels = entries.map {
+                            (if (it.isDirectory) "[フォルダ] " else "") + it.name +
+                                if (!it.isDirectory && it.sizeBytes >= 0) "  (${formatSizeHuman(it.sizeBytes)})" else ""
+                        }.toTypedArray()
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("${entry.name} (${entries.size}件)")
+                            .setItems(labels, null)
+                            .setPositiveButton("閉じる", null)
+                            .show()
+                    }
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "一覧取得失敗: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun testArchive(entry: FileEntry, format: ArchiveUtil.Format) {
+        Toast.makeText(this, "テスト中…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val result = ArchiveUtil.testArchive(fs, entry.path, format)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { count ->
+                    Toast.makeText(this@MainActivity, "正常です(${count}件)", Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "破損の可能性: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun openInternalEditor(path: String, runAsPkg: String?) {
@@ -1875,6 +2284,7 @@ class MainActivity : AppCompatActivity() {
         // 変えたら分岐のインデックスがずれる」事故を防ぐ。
         val isArchive = !entry.isDirectory && ArchiveUtil.detectFormat(entry.name) != null
         val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (!entry.isDirectory) actions.add("開き方を指定" to { showOpenWithChooser(entry) })
         if (isArchive) actions.add(getString(R.string.action_extract) to { extractArchive(entry) })
         actions.add(getString(R.string.action_compress) to { compressSingle(entry) })
         actions.add(getString(R.string.action_copy) to { copySingleToClipboard(entry, ClipboardHolder.Mode.COPY) })
@@ -2082,7 +2492,8 @@ class MainActivity : AppCompatActivity() {
      * 以前は「検索をキャンセルする」段階が抜けており、検索中に選択モードへ入って
      * しまうと検索状態が宙に浮いたまま残ってしまう不具合の一因になっていた。
      */
-    override fun onBackPressed() {
+    /** 戻る優先度: ドロワー → 検索 → 選択 → クリップボード破棄 → 親階層 → 終了 */
+    private fun handleBack() {
         if (binding.drawerLayout.isDrawerOpen(binding.navigationView)) {
             binding.drawerLayout.closeDrawers()
             return
@@ -2092,9 +2503,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (selectionMode) { setSelectionMode(false); return }
+        if (!ClipboardHolder.isEmpty()) {
+            ClipboardHolder.clear()
+            invalidateOptionsMenu()
+            updateBottomBars()
+            Toast.makeText(this, "クリップボードを破棄しました", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (parentDirectoryPath() == null) {
-            // ルートより上には行かない(runAsPackageブラウズ時は呼び出し元のアプリ一覧へ戻る)
-            super.onBackPressed()
+            finish()
             return
         }
         navigateUp()
@@ -2132,7 +2549,7 @@ class MainActivity : AppCompatActivity() {
     private fun navigateUp() {
         if (selectionMode) setSelectionMode(false)
         val parent = parentDirectoryPath()
-        if (parent != null) loadDirectory(parent) else onBackPressed()
+        if (parent != null) loadDirectory(parent) else handleBack()
     }
 
     companion object {

@@ -35,4 +35,7 @@
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="setgid" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="11sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="sticky" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="11sp" />
 
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="8進数" android:textColor="?attr/colorOnSurface" android:layout_marginTop="12dp" />
+    <EditText android:id="@+id/chmodOctalInput" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_columnSpan="3" android:inputType="number" android:maxLength="4" android:hint="755" android:layout_marginTop="12dp" />
+
 </GridLayout>

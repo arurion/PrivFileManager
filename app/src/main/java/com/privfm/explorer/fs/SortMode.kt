@@ -37,7 +37,13 @@ object NaturalOrderComparator : Comparator<String> {
                 i = si
                 j = sj
             } else {
-                if (ca != cb) return ca.compareTo(cb)
+                if (ca != cb) {
+                    // ロケールに沿った比較(かな・アクセント等)。数字部分は上で自然順処理済み
+                    val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
+                        .apply { strength = java.text.Collator.SECONDARY }
+                    val cmp = collator.compare(ca.toString(), cb.toString())
+                    return if (cmp != 0) cmp else ca.compareTo(cb)
+                }
                 i++
                 j++
             }
