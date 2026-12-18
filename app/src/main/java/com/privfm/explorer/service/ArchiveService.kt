@@ -4,6 +4,7 @@ package com.privfm.explorer.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -12,68 +13,136 @@ import androidx.core.app.NotificationCompat
 import com.privfm.explorer.R
 import com.privfm.explorer.fs.ArchiveUtil
 import com.privfm.explorer.fs.ClipboardHolder
-import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.PrivilegedFileSystem
 import com.privfm.explorer.shell.ShellManager
+import com.privfm.explorer.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 圧縮/展開のような時間のかかる操作をフォアグラウンドサービスとして実行する。
  * Activityがバックグラウンドに回っても処理がOSに殺されないようにし、
  * 進捗を通知で示す(POST_NOTIFICATIONS / FOREGROUND_SERVICE 権限を利用)。
  * 完了後はブロードキャストで呼び出し元に結果を通知する。
+ *
+ * 複数ジョブは直列に実行する。並行実行すると通知の取り合いや、
+ * 圧縮対象の差し替わりが起きるため。プロセスが殺された場合は
+ * ジョブも失われる(再起動後の自動再開はしない)。
  */
 class ArchiveService : Service() {
 
     private val job = Job()
     private val scope = CoroutineScope(Dispatchers.IO + job)
+    private val mutex = Mutex()
+    private val activeJobs = AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("処理を実行しています…"))
+        startForeground(NOTIFICATION_ID, buildNotification("処理を実行しています…", ongoing = true))
 
         val action = intent?.getStringExtra(EXTRA_ACTION)
         val runAsPackage = intent?.getStringExtra(EXTRA_RUN_AS_PACKAGE)
+        val sourcePath = intent?.getStringExtra(EXTRA_SOURCE_PATH)
+        val destPath = intent?.getStringExtra(EXTRA_DEST_PATH)
+        val refreshPath = intent?.getStringExtra(EXTRA_REFRESH_PATH)
+        // 圧縮対象は開始時点で取り出して空にする(後続ジョブとの差し替わり防止)
+        val entries = if (action == ACTION_COMPRESS) ClipboardHolder.takeArchiveTargets() else emptyList()
+        activeJobs.incrementAndGet()
 
         scope.launch {
-            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-            val result: Result<Unit> = when (action) {
-                ACTION_COMPRESS -> {
-                    val destPath = intent?.getStringExtra(EXTRA_DEST_PATH) ?: ""
-                    val entries = ClipboardHolder.archiveTargets
-                    val format = ArchiveUtil.detectFormat(destPath) ?: ArchiveUtil.Format.ZIP
-                    ArchiveUtil.compress(fs, entries, destPath, format)
+            val result: Result<Unit> = try {
+                mutex.withLock {
+                    runJob(action, runAsPackage, sourcePath, destPath, entries)
                 }
-                ACTION_EXTRACT -> {
-                    val archivePath = intent?.getStringExtra(EXTRA_SOURCE_PATH) ?: ""
-                    val destDir = intent?.getStringExtra(EXTRA_DEST_PATH) ?: ""
-                    ArchiveUtil.extract(fs, archivePath, destDir)
-                }
-                else -> Result.failure(IllegalArgumentException("不明な操作: $action"))
+            } catch (e: Throwable) {
+                // OutOfMemoryError等でも前景サービスを残さず失敗として通知する
+                Result.failure(IllegalStateException(e.message ?: e.javaClass.simpleName))
             }
 
             val resultIntent = Intent(BROADCAST_ACTION).apply {
                 setPackage(packageName)
                 putExtra(EXTRA_SUCCESS, result.isSuccess)
                 putExtra(EXTRA_MESSAGE, result.exceptionOrNull()?.message)
-                putExtra(EXTRA_REFRESH_PATH, intent?.getStringExtra(EXTRA_REFRESH_PATH))
+                putExtra(EXTRA_REFRESH_PATH, refreshPath)
             }
             sendBroadcast(resultIntent)
 
+            val remaining = activeJobs.decrementAndGet()
             val nm = getSystemService(NotificationManager::class.java)
-            nm.notify(
-                NOTIFICATION_ID,
-                buildNotification(if (result.isSuccess) "完了しました" else "失敗しました: ${result.exceptionOrNull()?.message}")
-            )
-            stopForeground(STOP_FOREGROUND_DETACH)
-            stopSelf(startId)
+            if (remaining <= 0) {
+                nm.notify(
+                    NOTIFICATION_ID,
+                    buildNotification(
+                        if (result.isSuccess) "完了しました"
+                        else "失敗しました: ${result.exceptionOrNull()?.message}",
+                        ongoing = false
+                    )
+                )
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf(startId)
+            } else {
+                nm.notify(
+                    NOTIFICATION_ID,
+                    buildNotification("処理を実行しています…(残り${remaining}件)", ongoing = true)
+                )
+            }
         }
         return START_NOT_STICKY
+    }
+
+    private fun runJob(
+        action: String?,
+        runAsPackage: String?,
+        sourcePath: String?,
+        destPath: String?,
+        entries: List<com.privfm.explorer.fs.FileEntry>
+    ): Result<Unit> {
+        if (destPath.isNullOrBlank()) {
+            return Result.failure(IllegalArgumentException("出力先が指定されていません"))
+        }
+        val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+        val nm = getSystemService(NotificationManager::class.java)
+        var lastNotifyMillis = 0L
+        val progress = ArchiveUtil.Progress { done, total, label ->
+            val now = System.currentTimeMillis()
+            if (now - lastNotifyMillis >= 500L) {
+                lastNotifyMillis = now
+                val text = if (total > 0) {
+                    "処理中 $done/$total: $label"
+                } else {
+                    "処理中 ${done}件: $label"
+                }
+                nm.notify(
+                    NOTIFICATION_ID,
+                    buildNotification(text, ongoing = true, progressDone = done, progressTotal = total)
+                )
+            }
+        }
+        return when (action) {
+            ACTION_COMPRESS -> {
+                if (entries.isEmpty()) {
+                    Result.failure(IllegalArgumentException("圧縮対象がありません(プロセス再起動で失われた可能性があります)"))
+                } else {
+                    val format = ArchiveUtil.detectFormat(destPath) ?: ArchiveUtil.Format.ZIP
+                    ArchiveUtil.compress(fs, entries, destPath, format, progress)
+                }
+            }
+            ACTION_EXTRACT -> {
+                if (sourcePath.isNullOrBlank()) {
+                    Result.failure(IllegalArgumentException("展開元が指定されていません"))
+                } else {
+                    ArchiveUtil.extract(fs, sourcePath, destPath, progress = progress)
+                }
+            }
+            else -> Result.failure(IllegalArgumentException("不明な操作: $action"))
+        }
     }
 
     override fun onDestroy() {
@@ -81,14 +150,34 @@ class ArchiveService : Service() {
         super.onDestroy()
     }
 
-    private fun buildNotification(text: String): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNotification(
+        text: String,
+        ongoing: Boolean,
+        progressDone: Int = 0,
+        progressTotal: Int = 0
+    ): Notification {
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("PrivFileManager")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_file)
-            .setOngoing(false)
+            .setContentIntent(contentIntent)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        if (ongoing) {
+            if (progressTotal > 0) {
+                builder.setProgress(progressTotal, progressDone, false)
+            } else {
+                builder.setProgress(0, 0, true)
+            }
+        }
+        return builder.build()
     }
 
     private fun ensureChannel() {

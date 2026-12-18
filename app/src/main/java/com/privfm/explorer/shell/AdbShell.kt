@@ -58,14 +58,29 @@ class AdbConnectionManager private constructor(context: Context) : AbsAdbConnect
     private val keyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     init {
-        if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+        // 鍵が無い、または証明書が期限切れ(間近)の場合は作り直す。
+        // 期限切れのまま使い回すと再ペアリングの手段がなくなるため。
+        // 作り直した場合は端末側で再度ペアリングが必要になる。
+        val cert = try {
+            keyStore.getCertificate(KEYSTORE_ALIAS) as? java.security.cert.X509Certificate
+        } catch (e: Exception) {
+            null
+        }
+        val expiringSoon = cert == null ||
+            cert.notAfter.time < System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000
+        if (!keyStore.containsAlias(KEYSTORE_ALIAS) || expiringSoon) {
+            try {
+                if (keyStore.containsAlias(KEYSTORE_ALIAS)) keyStore.deleteEntry(KEYSTORE_ALIAS)
+            } catch (e: Exception) {
+                // 削除できなくても生成側で上書きされる
+            }
             generateKeyPair()
         }
     }
 
     private fun generateKeyPair() {
         val notBefore = Date()
-        val notAfter = Date(notBefore.time + 365L * 24 * 60 * 60 * 1000) // 1年
+        val notAfter = Date(notBefore.time + 10L * 365 * 24 * 60 * 60 * 1000) // 10年
         val spec = KeyGenParameterSpec.Builder(
             KEYSTORE_ALIAS,
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
@@ -84,11 +99,13 @@ class AdbConnectionManager private constructor(context: Context) : AbsAdbConnect
     }
 
     override fun getPrivateKey(): PrivateKey {
-        return keyStore.getKey(KEYSTORE_ALIAS, null) as PrivateKey
+        return keyStore.getKey(KEYSTORE_ALIAS, null) as? PrivateKey
+            ?: throw IllegalStateException("ADB用の秘密鍵が見つかりません。再ペアリングしてください")
     }
 
     override fun getCertificate(): Certificate {
         return keyStore.getCertificate(KEYSTORE_ALIAS)
+            ?: throw IllegalStateException("ADB用の証明書が見つかりません。再ペアリングしてください")
     }
 
     override fun getDeviceName(): String = "PrivFileManager"
@@ -101,10 +118,39 @@ object AdbShell : ShellExecutor {
 
     override fun label(): String = "ADB (Wireless debugging)"
 
-    override fun isAvailable(): Boolean {
-        val host = AppPreferences.adbHost
-        val port = AppPreferences.adbPort
-        return host.isNotBlank() && port > 0
+    /** 接続先が保存されているか(接続できているとは限らない) */
+    fun isConfigured(): Boolean =
+        AppPreferences.adbHost.isNotBlank() && AppPreferences.adbPort in 1..65535
+
+    /** 実際に接続が生きているか */
+    fun isConnected(): Boolean {
+        val appContext = ShellManager.applicationContext ?: return false
+        return try {
+            AdbConnectionManager.getInstance(appContext).isConnected
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun isAvailable(): Boolean = isConnected()
+
+    @Volatile
+    private var lastConnectAttemptMillis: Long = 0L
+
+    /**
+     * 保存済み設定で自動再接続を試みる(アプリ再起動後の復帰用)。
+     * 失敗が続く場合に毎操作で接続待ちにならないよう、再試行は30秒に1回まで。
+     * 呼び出し元は必ずバックグラウンドスレッドから呼ぶこと。
+     */
+    @Synchronized
+    fun ensureConnected(): Boolean {
+        if (isConnected()) return true
+        if (!isConfigured()) return false
+        val now = System.currentTimeMillis()
+        if (now - lastConnectAttemptMillis < 30_000L) return false
+        lastConnectAttemptMillis = now
+        val appContext = ShellManager.applicationContext ?: return false
+        return connect(appContext).isSuccess && isConnected()
     }
 
     /**
@@ -150,7 +196,9 @@ object AdbShell : ShellExecutor {
 
     fun disconnect(context: Context) {
         try {
-            AdbConnectionManager.getInstance(context).disconnect()
+            if (isConnected()) {
+                AdbConnectionManager.getInstance(context).disconnect()
+            }
         } catch (e: Exception) {
             // 切断失敗は無視してよい
         }
@@ -164,33 +212,49 @@ object AdbShell : ShellExecutor {
     override fun exec(command: String, stdinBase64: String?): ShellResult {
         val appContext = ShellManager.applicationContext
             ?: return ShellResult(-1, "", "ADB接続の初期化に失敗しました(Context未設定)")
-        val manager = AdbConnectionManager.getInstance(appContext)
-        if (!manager.isConnected) {
+        if (!ensureConnected()) {
             return ShellResult(-1, "", "ADB未接続です。設定画面から接続してください")
         }
+        val manager = AdbConnectionManager.getInstance(appContext)
         return try {
-            val fullCommand = if (stdinBase64 != null) {
-                "echo '$stdinBase64' | base64 -d | ($command); echo \"$EXIT_MARKER\$?\""
+            // stdinの契約は他エンジンと揃える: base64文字列そのものを標準入力へ渡し、
+            // デコードはコマンド側(writeFileの `base64 -d`)が行う。
+            // 以前はここでもデコードしていたためADB経由の書き込みが二重デコードで壊れていた。
+            // base64は [A-Za-z0-9+/=] のみなので単一引用符で安全に埋め込める。
+            // ただしコマンドライン長に載るため、大きな書き込みには上限がある(既知の制約)。
+            val body = if (stdinBase64 != null) {
+                "printf %s '$stdinBase64' | ($command)"
             } else {
-                "($command); echo \"$EXIT_MARKER\$?\""
+                "($command)"
             }
+            val fullCommand = "$body; rc=\$?; printf '\\n$EXIT_MARKER%s\\n' \"\$rc\""
             val stream = manager.openStream("shell:$fullCommand")
             val output = ByteArrayOutputStream()
-            val input = stream.openInputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
+            try {
+                val input = stream.openInputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                }
+            } finally {
+                try {
+                    stream.close()
+                } catch (e: Exception) {
+                    // クローズ失敗は無視してよい
+                }
             }
-            stream.close()
             val rawOutput = output.toString("UTF-8")
-            val markerIndex = rawOutput.lastIndexOf(EXIT_MARKER)
+            // 目印は行頭にあるものだけを採用する(ファイル内容中の同文字列と区別する)
+            val markerIndex = rawOutput.lastIndexOf("\n$EXIT_MARKER")
             if (markerIndex < 0) {
                 ShellResult(-1, rawOutput, "終了コードを取得できませんでした")
             } else {
                 val stdout = rawOutput.substring(0, markerIndex)
-                val exitCode = rawOutput.substring(markerIndex + EXIT_MARKER.length).trim().toIntOrNull() ?: -1
+                val exitCode = rawOutput
+                    .substring(markerIndex + 1 + EXIT_MARKER.length)
+                    .trim().toIntOrNull() ?: -1
                 ShellResult(exitCode, stdout, "")
             }
         } catch (e: Exception) {
