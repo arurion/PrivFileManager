@@ -2,7 +2,6 @@
 package com.privfm.explorer
 
 import android.app.Application
-import com.google.android.material.color.DynamicColors
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.shell.ShellManager
 import rikka.shizuku.Shizuku
@@ -15,13 +14,7 @@ class PrivFmApplication : Application() {
         AppPreferences.init(this)
         ShellManager.init(this)
 
-        // Dynamic Color(Material You)は設定で有効化した場合のみ適用する。
-        // 既定はtinted-glassの固定トークンで、枠・本体・選択色が単一ティントから
-        // 派生する。有効化しても変わるのはMaterial部品の色ロールだけであり、
-        // ガラスの面は固定トークンのままになる(設定画面にもその旨を表示)。
-        if (AppPreferences.dynamicColor) {
-            DynamicColors.applyToActivitiesIfAvailable(this)
-        }
+        // テーマ(ライト/ダーク・テーマカラー)は各ActivityでUiThemeが適用する
 
         // Shizukuのバインダーが (再)接続された際のログ用リスナー。
         // 実際の権限リクエスト結果は各Activity側のリスナーで処理する。

@@ -2,48 +2,48 @@
     <color name="ic_launcher_background">#1C3351</color>
 
     <!-- ダークは灰色に寄せず、深い紺のティントガラスにする -->
-    <color name="bg_base">#0B1626</color>
-    <color name="bg_gradient_start">#0D1B30</color>
-    <color name="bg_gradient_mid">#0B1626</color>
-    <color name="bg_gradient_end">#141B33</color>
+    <color name="bg_base">#121417</color>
+    <color name="bg_gradient_start">#1B1E23</color>
+    <color name="bg_gradient_mid">#121417</color>
+    <color name="bg_gradient_end">#171A1F</color>
 
     <color name="glass_tint">#5EA8FF</color>
     <color name="glass_inactive">#245EA8FF</color>
     <color name="glass_wide">#335EA8FF</color>
     <color name="glass_standard">#575EA8FF</color>
     <color name="glass_active">#8A5EA8FF</color>
-    <color name="glass_inactive_opaque">#172A44</color>
-    <color name="glass_wide_opaque">#1C3351</color>
-    <color name="glass_standard_opaque">#274870</color>
-    <color name="glass_active_opaque">#38659B</color>
+    <color name="glass_inactive_opaque">#1E2228</color>
+    <color name="glass_wide_opaque">#23282F</color>
+    <color name="glass_standard_opaque">#2B313A</color>
+    <color name="glass_active_opaque">#39424E</color>
     <color name="glass_sheen_top">#26FFFFFF</color>
     <color name="glass_sheen_bottom">#00FFFFFF</color>
 
-    <color name="content_surface">#D916263D</color>
-    <color name="content_surface_opaque">#16263D</color>
-    <color name="surface_variant">#1E324E</color>
+    <color name="content_surface">#E61B1E23</color>
+    <color name="content_surface_opaque">#1B1E23</color>
+    <color name="surface_variant">#262B33</color>
 
     <color name="chrome_tint">#7DB8FF</color>
     <color name="chrome_tint_glass">@color/glass_standard</color>
     <color name="on_accent">#0B1F3A</color>
     <color name="accent_pop">#F9A8C9</color>
 
-    <color name="chrome_edge">#52FFFFFF</color>
+    <color name="chrome_edge">#33FFFFFF</color>
     <color name="chrome_edge_highlight">#73FFFFFF</color>
-    <color name="color_outline">#3D5A78</color>
-    <color name="scrim">#66050B16</color>
+    <color name="color_outline">#5B6572</color>
+    <color name="scrim">#80000000</color>
 
-    <color name="text_primary">#EAF5FF</color>
-    <color name="text_secondary">#A9C3DE</color>
-    <color name="text_on_chrome">#EAF5FF</color>
+    <color name="text_primary">#E6E8EB</color>
+    <color name="text_secondary">#A8B0BA</color>
+    <color name="text_on_chrome">#E6E8EB</color>
 
     <color name="state_selected">#4D5EA8FF</color>
     <color name="state_pressed">#335EA8FF</color>
 
     <color name="danger">#FF8FA3</color>
 
-    <color name="inverse_surface">#D0E8FF</color>
-    <color name="inverse_on_surface">#0F172A</color>
+    <color name="inverse_surface">#E6E8EB</color>
+    <color name="inverse_on_surface">#1A1C1E</color>
     <color name="inverse_primary">#1F6FEB</color>
 
     <color name="icon_folder">#7DB8FF</color>

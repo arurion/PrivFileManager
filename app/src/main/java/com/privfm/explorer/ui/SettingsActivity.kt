@@ -12,8 +12,21 @@ import com.privfm.explorer.shell.RootShell
 import com.privfm.explorer.shell.ShellMode
 import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
+import com.privfm.explorer.util.AccentPreset
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.ColorSource
 import com.privfm.explorer.util.GlassTheme
+import com.privfm.explorer.util.ListDensity
+import com.privfm.explorer.util.ListFontScale
+import com.privfm.explorer.util.ThemeMode
+import com.privfm.explorer.util.ViewMode
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import android.graphics.Color
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.privfm.explorer.util.UiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UiTheme.apply(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)
@@ -126,23 +140,201 @@ class SettingsActivity : AppCompatActivity() {
             AppPreferences.useBottomSheetMenus = checked
         }
 
-        binding.switchGlassEffect.isChecked = AppPreferences.glassEffect
-        binding.switchGlassEffect.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.glassEffect = checked
-            GlassTheme.apply(this)
-        }
-
-        binding.switchDynamicColor.isChecked = AppPreferences.dynamicColor
-        binding.switchDynamicColor.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.dynamicColor = checked
-            Toast.makeText(this, "アプリ再起動後に反映されます", Toast.LENGTH_SHORT).show()
-        }
+        buildAppearanceSettings()
 
         binding.clearBookmarksButton.setOnClickListener {
             AppPreferences.clearSafBookmarks()
             updateBookmarkStatus()
             Toast.makeText(this, "ブックマークを削除しました", Toast.LENGTH_SHORT).show()
         }
+    }
+
+
+    // ---- 外観・表示カスタマイズ ----
+    // 固定パレットを強制せず、テーマ・色・密度・表示項目などを選べるようにする。
+    // 色とテーマの変更は画面再生成で即時反映する。
+
+    private fun buildAppearanceSettings() {
+        val container = binding.appearanceContainer
+        container.removeAllViews()
+
+        addChoiceRow(container, "テーマ", AppPreferences.themeMode.label) {
+            choose("テーマ", ThemeMode.entries.map { it.label },
+                ThemeMode.entries.indexOf(AppPreferences.themeMode)) { picked ->
+                AppPreferences.themeMode = ThemeMode.entries[picked]
+                recreate()
+            }
+        }
+        addChoiceRow(container, "テーマカラー", AppPreferences.colorSource.label) {
+            choose("テーマカラー", ColorSource.entries.map { it.label },
+                ColorSource.entries.indexOf(AppPreferences.colorSource)) { picked ->
+                AppPreferences.colorSource = ColorSource.entries[picked]
+                recreate()
+            }
+        }
+        if (AppPreferences.colorSource == ColorSource.PRESET) {
+            addChoiceRow(container, "固定色", AppPreferences.accentPreset.label) {
+                choose("固定色", AccentPreset.entries.map { it.label },
+                    AccentPreset.entries.indexOf(AppPreferences.accentPreset)) { picked ->
+                    AppPreferences.accentPreset = AccentPreset.entries[picked]
+                    recreate()
+                }
+            }
+        }
+        if (AppPreferences.colorSource == ColorSource.CUSTOM) {
+            addChoiceRow(
+                container, "カスタム色",
+                String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF)
+            ) { showCustomColorDialog() }
+        }
+        addSwitchRow(container, "ガラス効果(半透明の枠と本体)", AppPreferences.glassEffect) {
+            AppPreferences.glassEffect = it
+            GlassTheme.apply(this)
+        }
+        addChoiceRow(container, "一覧形式", AppPreferences.viewMode.label) {
+            choose("一覧形式", ViewMode.entries.map { it.label },
+                ViewMode.entries.indexOf(AppPreferences.viewMode)) { picked ->
+                AppPreferences.viewMode = ViewMode.entries[picked]
+                buildAppearanceSettings()
+            }
+        }
+        addChoiceRow(container, "表示密度", AppPreferences.listDensity.label) {
+            choose("表示密度", ListDensity.entries.map { it.label },
+                ListDensity.entries.indexOf(AppPreferences.listDensity)) { picked ->
+                AppPreferences.listDensity = ListDensity.entries[picked]
+                buildAppearanceSettings()
+            }
+        }
+        addChoiceRow(container, "文字サイズ", AppPreferences.listFontScale.label) {
+            choose("文字サイズ", ListFontScale.entries.map { it.label },
+                ListFontScale.entries.indexOf(AppPreferences.listFontScale)) { picked ->
+                AppPreferences.listFontScale = ListFontScale.entries[picked]
+                buildAppearanceSettings()
+            }
+        }
+        addSwitchRow(container, "サイズを表示", AppPreferences.showSize) {
+            AppPreferences.showSize = it
+        }
+        addSwitchRow(container, "更新日時を表示", AppPreferences.showDate) {
+            AppPreferences.showDate = it
+        }
+        addSwitchRow(container, "パーミッションを表示", AppPreferences.showPermissions) {
+            AppPreferences.showPermissions = it
+        }
+        addSwitchRow(container, "所有者:グループを表示", AppPreferences.showOwner) {
+            AppPreferences.showOwner = it
+        }
+        addSwitchRow(container, "下部アクションバー", AppPreferences.bottomActionBar) {
+            AppPreferences.bottomActionBar = it
+        }
+        addSwitchRow(container, "ツールバーに「並び替え」", AppPreferences.toolbarShowSort) {
+            AppPreferences.toolbarShowSort = it
+        }
+        addSwitchRow(container, "ツールバーに「新規」", AppPreferences.toolbarShowNew) {
+            AppPreferences.toolbarShowNew = it
+        }
+        addSwitchRow(container, "ツールバーに「貼り付け」", AppPreferences.toolbarShowPaste) {
+            AppPreferences.toolbarShowPaste = it
+        }
+        addSwitchRow(container, "ツールバーに「選択モード」", AppPreferences.toolbarShowSelection) {
+            AppPreferences.toolbarShowSelection = it
+        }
+    }
+
+    private fun addChoiceRow(
+        container: LinearLayout, title: String, value: String, onClick: () -> Unit
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (52 * resources.displayMetrics.density).toInt()
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        row.addView(TextView(this).apply {
+            text = value
+            textSize = 14f
+            alpha = 0.75f
+        })
+        container.addView(row)
+    }
+
+    private fun addSwitchRow(
+        container: LinearLayout, title: String, checked: Boolean, onChange: (Boolean) -> Unit
+    ) {
+        container.addView(MaterialSwitch(this).apply {
+            text = title
+            textSize = 15f
+            minimumHeight = (52 * resources.displayMetrics.density).toInt()
+            isChecked = checked
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        })
+    }
+
+    private fun choose(
+        title: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit
+    ) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, which ->
+                dialog.dismiss()
+                onPick(which)
+            }
+            .setNegativeButton("キャンセル", null)
+            .show()
+    }
+
+    private fun showCustomColorDialog() {
+        val input = EditText(this).apply {
+            setText(String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF))
+            hint = "#RRGGBB"
+            setSingleLine(true)
+        }
+        val swatches = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            AccentPreset.entries.forEach { preset ->
+                addView(android.view.View(this@SettingsActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, (40 * resources.displayMetrics.density).toInt(), 1f)
+                        .apply { setMargins(4, 8, 4, 8) }
+                    setBackgroundColor(preset.color)
+                    contentDescription = preset.label
+                    setOnClickListener {
+                        input.setText(String.format("#%06X", preset.color and 0xFFFFFF))
+                    }
+                })
+            }
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(swatches)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("カスタム色")
+            .setView(layout)
+            .setPositiveButton("適用") { _, _ ->
+                val parsed = try {
+                    Color.parseColor(input.text.toString().trim())
+                } catch (e: Exception) {
+                    null
+                }
+                if (parsed == null) {
+                    Toast.makeText(this, "#RRGGBB形式で入力してください", Toast.LENGTH_SHORT).show()
+                } else {
+                    AppPreferences.customAccentColor = parsed
+                    recreate()
+                }
+            }
+            .setNegativeButton("キャンセル", null)
+            .show()
     }
 
     private fun updateAdbGroupVisibility(mode: ShellMode) {

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dynamic Colorが使えない端末向けのプリセット色オーバーレイ -->
+<resources>
+    <style name="ThemeOverlay.PrivFm.Blue" parent="">
+        <item name="colorPrimary">#1F6FEB</item><item name="colorSecondary">#1F6FEB</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Teal" parent="">
+        <item name="colorPrimary">#0E7C86</item><item name="colorSecondary">#0E7C86</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Green" parent="">
+        <item name="colorPrimary">#1E7A3C</item><item name="colorSecondary">#1E7A3C</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Orange" parent="">
+        <item name="colorPrimary">#B45F06</item><item name="colorSecondary">#B45F06</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Red" parent="">
+        <item name="colorPrimary">#B4233A</item><item name="colorSecondary">#B4233A</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Purple" parent="">
+        <item name="colorPrimary">#6D4AC8</item><item name="colorSecondary">#6D4AC8</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Pink" parent="">
+        <item name="colorPrimary">#C2437B</item><item name="colorSecondary">#C2437B</item>
+    </style>
+    <style name="ThemeOverlay.PrivFm.Gray" parent="">
+        <item name="colorPrimary">#4B5563</item><item name="colorSecondary">#4B5563</item>
+    </style>
+</resources>

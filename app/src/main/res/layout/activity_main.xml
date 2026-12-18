@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="@drawable/bg_environment">
+        android:background="?attr/colorSurface">
 
         <!-- ヘッダー(chrome): ツールバー + モード + パンくずを1枚のティントガラスにまとめる。
              本体(白の半透明)との色と透明度の格差で境界を作り、硬い罫線は使わない -->
@@ -19,14 +19,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:background="@drawable/bg_chrome_glass">
+            android:background="?attr/colorSurfaceContainer">
 
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
                 android:background="@android:color/transparent"
-                android:titleTextColor="@color/text_on_chrome"
+                android:titleTextColor="?attr/colorOnSurface"
                 app:title="@string/app_name" />
 
             <TextView
@@ -36,8 +36,21 @@
                 android:paddingHorizontal="16dp"
                 android:paddingBottom="2dp"
                 android:textSize="12sp"
-                android:textColor="@color/text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:text="モード: 通常権限" />
+
+            <!-- 現在パス(タップでコピー、長押しでパス指定移動) -->
+            <TextView
+                android:id="@+id/pathBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="2dp"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:ellipsize="start"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <!-- パンくずナビ(タップで任意階層へ直接移動できる) -->
             <HorizontalScrollView
@@ -67,9 +80,9 @@
                 android:tag="glass_content"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_content"
+                android:background="?attr/colorSurface"
                 android:clipToPadding="false"
-                android:paddingBottom="96dp" />
+                android:paddingBottom="16dp" />
 
             <!-- 空状態(空フォルダ/検索結果なし/隠しファイルのみ) -->
             <TextView
@@ -80,7 +93,7 @@
                 android:padding="32dp"
                 android:gravity="center"
                 android:textSize="14sp"
-                android:textColor="@color/text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:visibility="gone" />
 
             <!-- 読み込み中は一覧の上に重ねる(表示切替で一覧がずれない) -->
@@ -90,7 +103,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="top"
                 android:orientation="vertical"
-                android:background="@color/glass_wide"
+                android:background="?attr/colorSurfaceContainer"
                 android:visibility="gone">
 
                 <ProgressBar
@@ -107,7 +120,7 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="6dp"
                     android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <!-- 新規作成の主要な導線。ピッカー時は保存確定/複数選択確定に切り替わる -->
@@ -119,10 +132,52 @@
                 android:layout_margin="20dp"
                 android:contentDescription="@string/action_new"
                 app:srcCompat="@drawable/ic_add"
-                app:tint="@color/on_accent"
-                app:backgroundTint="@color/chrome_tint" />
+                app:tint="?attr/colorOnPrimary"
+                app:backgroundTint="?attr/colorPrimary" />
 
         </FrameLayout>
+
+        <!-- 下部アクションバー: よく使う操作へ1タップで到達する(ZArchiver的な実用導線) -->
+        <LinearLayout
+            android:id="@+id/bottomBarNormal"
+            android:tag="glass_chrome"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:background="?attr/colorSurfaceContainer">
+
+            <Button android:id="@+id/bottomUp" style="@style/Widget.PrivFm.BottomAction"
+                android:text="上へ" app:icon="@drawable/ic_arrow_upward" />
+            <Button android:id="@+id/bottomPaste" style="@style/Widget.PrivFm.BottomAction"
+                android:text="貼り付け" app:icon="@drawable/ic_paste" />
+            <Button android:id="@+id/bottomNew" style="@style/Widget.PrivFm.BottomAction"
+                android:text="新規" app:icon="@drawable/ic_add" />
+            <Button android:id="@+id/bottomSort" style="@style/Widget.PrivFm.BottomAction"
+                android:text="並び替え" app:icon="@drawable/ic_sort" />
+            <Button android:id="@+id/bottomSelect" style="@style/Widget.PrivFm.BottomAction"
+                android:text="選択" app:icon="@drawable/ic_select" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/bottomBarSelection"
+            android:tag="glass_chrome"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            android:background="?attr/colorSurfaceContainer">
+
+            <Button android:id="@+id/bottomCopy" style="@style/Widget.PrivFm.BottomAction"
+                android:text="コピー" app:icon="@drawable/ic_copy" />
+            <Button android:id="@+id/bottomCut" style="@style/Widget.PrivFm.BottomAction"
+                android:text="切り取り" app:icon="@drawable/ic_cut" />
+            <Button android:id="@+id/bottomCompress" style="@style/Widget.PrivFm.BottomAction"
+                android:text="圧縮" app:icon="@drawable/ic_archive" />
+            <Button android:id="@+id/bottomDelete" style="@style/Widget.PrivFm.BottomAction"
+                android:text="削除" app:icon="@drawable/ic_delete" />
+            <Button android:id="@+id/bottomMore" style="@style/Widget.PrivFm.BottomAction"
+                android:text="その他" app:icon="@drawable/ic_more_vert" />
+        </LinearLayout>
 
     </LinearLayout>
 
@@ -132,9 +187,9 @@
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="@drawable/bg_drawer_glass"
+        android:background="?attr/colorSurfaceContainerLow"
         app:headerLayout="@layout/nav_header_main"
-        app:itemTextColor="@color/text_primary"
-        app:itemIconTint="@color/text_secondary" />
+        app:itemTextColor="?attr/colorOnSurface"
+        app:itemIconTint="?attr/colorOnSurfaceVariant" />
 
 </androidx.drawerlayout.widget.DrawerLayout>

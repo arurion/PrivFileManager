@@ -28,6 +28,22 @@ object AppPreferences {
     private const val KEY_ADB_PORT = "adb_port"
     private const val KEY_GLASS_EFFECT = "glass_effect"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_COLOR_SOURCE = "color_source"
+    private const val KEY_ACCENT_PRESET = "accent_preset"
+    private const val KEY_CUSTOM_ACCENT = "custom_accent_color"
+    private const val KEY_DENSITY = "list_density"
+    private const val KEY_FONT_SCALE = "list_font_scale"
+    private const val KEY_VIEW_MODE = "view_mode"
+    private const val KEY_SHOW_SIZE = "show_size"
+    private const val KEY_SHOW_DATE = "show_date"
+    private const val KEY_SHOW_PERMISSIONS = "show_permissions"
+    private const val KEY_SHOW_OWNER = "show_owner"
+    private const val KEY_BOTTOM_BAR = "bottom_action_bar"
+    private const val KEY_TOOLBAR_SORT = "toolbar_sort"
+    private const val KEY_TOOLBAR_NEW = "toolbar_new"
+    private const val KEY_TOOLBAR_PASTE = "toolbar_paste"
+    private const val KEY_TOOLBAR_SELECTION = "toolbar_selection"
 
     private var prefsOrNull: SharedPreferences? = null
     private var initialized = false
@@ -134,9 +150,9 @@ object AppPreferences {
         safBookmarks = emptyList()
     }
 
-    /** ガラス効果(半透明の枠と本体)。オフでは不透明等価色へ縮退する */
+    /** ガラス効果(半透明の枠と本体)。任意の見た目で、既定はオフ */
     var glassEffect: Boolean
-        get() = safeBoolean(KEY_GLASS_EFFECT, true)
+        get() = safeBoolean(KEY_GLASS_EFFECT, false)
         set(value) = prefs.edit().putBoolean(KEY_GLASS_EFFECT, value).apply()
 
     /**
@@ -147,6 +163,86 @@ object AppPreferences {
     var dynamicColor: Boolean
         get() = safeBoolean(KEY_DYNAMIC_COLOR, false)
         set(value) = prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.entries.find { it.name == safeString(KEY_THEME_MODE, null) } ?: ThemeMode.SYSTEM
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+
+    /**
+     * テーマカラーの出どころ。未設定時は旧Dynamic Color設定を引き継ぎ、
+     * それも無ければシステム(Dynamic Color)を既定にする。固定色を強制しない。
+     */
+    var colorSource: ColorSource
+        get() = ColorSource.entries.find { it.name == safeString(KEY_COLOR_SOURCE, null) }
+            ?: if (prefs.contains(KEY_DYNAMIC_COLOR) && !dynamicColor) ColorSource.PRESET
+               else ColorSource.SYSTEM_DYNAMIC
+        set(value) = prefs.edit().putString(KEY_COLOR_SOURCE, value.name).apply()
+
+    var accentPreset: AccentPreset
+        get() = AccentPreset.entries.find { it.name == safeString(KEY_ACCENT_PRESET, null) }
+            ?: AccentPreset.BLUE
+        set(value) = prefs.edit().putString(KEY_ACCENT_PRESET, value.name).apply()
+
+    /** カスタムアクセント色(ARGB)。既定は青 */
+    var customAccentColor: Int
+        get() = safeInt(KEY_CUSTOM_ACCENT, 0xFF1F6FEB.toInt())
+        set(value) = prefs.edit().putInt(KEY_CUSTOM_ACCENT, value or 0xFF000000.toInt()).apply()
+
+    /** 現在のアクセント色(プリセット/カスタム時)。Dynamic時は種色として使わない */
+    val accentColor: Int
+        get() = if (colorSource == ColorSource.CUSTOM) customAccentColor else accentPreset.color
+
+    var listDensity: ListDensity
+        get() = ListDensity.entries.find { it.name == safeString(KEY_DENSITY, null) }
+            ?: ListDensity.COMPACT
+        set(value) = prefs.edit().putString(KEY_DENSITY, value.name).apply()
+
+    var listFontScale: ListFontScale
+        get() = ListFontScale.entries.find { it.name == safeString(KEY_FONT_SCALE, null) }
+            ?: ListFontScale.NORMAL
+        set(value) = prefs.edit().putString(KEY_FONT_SCALE, value.name).apply()
+
+    var viewMode: ViewMode
+        get() = ViewMode.entries.find { it.name == safeString(KEY_VIEW_MODE, null) } ?: ViewMode.LIST
+        set(value) = prefs.edit().putString(KEY_VIEW_MODE, value.name).apply()
+
+    var showSize: Boolean
+        get() = safeBoolean(KEY_SHOW_SIZE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_SIZE, value).apply()
+
+    var showDate: Boolean
+        get() = safeBoolean(KEY_SHOW_DATE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_DATE, value).apply()
+
+    var showPermissions: Boolean
+        get() = safeBoolean(KEY_SHOW_PERMISSIONS, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_PERMISSIONS, value).apply()
+
+    var showOwner: Boolean
+        get() = safeBoolean(KEY_SHOW_OWNER, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_OWNER, value).apply()
+
+    /** 下部アクションバー(上へ/貼り付け/新規/並び替え/選択など)。既定オン */
+    var bottomActionBar: Boolean
+        get() = safeBoolean(KEY_BOTTOM_BAR, true)
+        set(value) = prefs.edit().putBoolean(KEY_BOTTOM_BAR, value).apply()
+
+    var toolbarShowSort: Boolean
+        get() = safeBoolean(KEY_TOOLBAR_SORT, true)
+        set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_SORT, value).apply()
+
+    var toolbarShowNew: Boolean
+        get() = safeBoolean(KEY_TOOLBAR_NEW, true)
+        set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_NEW, value).apply()
+
+    var toolbarShowPaste: Boolean
+        get() = safeBoolean(KEY_TOOLBAR_PASTE, true)
+        set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_PASTE, value).apply()
+
+    var toolbarShowSelection: Boolean
+        get() = safeBoolean(KEY_TOOLBAR_SELECTION, true)
+        set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_SELECTION, value).apply()
 
     /**
      * Shizukuを使わず、ADB(Wireless debugging)へ直接接続するためのホスト/ポート。
@@ -160,4 +256,37 @@ object AppPreferences {
     var adbPort: Int
         get() = safeInt(KEY_ADB_PORT, 0)
         set(value) = prefs.edit().putInt(KEY_ADB_PORT, value).apply()
+}
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("システム"), LIGHT("ライト"), DARK("ダーク")
+}
+
+enum class ColorSource(val label: String) {
+    SYSTEM_DYNAMIC("システム (Dynamic Color)"),
+    PRESET("固定色から選択"),
+    CUSTOM("カスタム色")
+}
+
+enum class AccentPreset(val label: String, val color: Int) {
+    BLUE("青", 0xFF1F6FEB.toInt()),
+    TEAL("ティール", 0xFF0E7C86.toInt()),
+    GREEN("緑", 0xFF1E7A3C.toInt()),
+    ORANGE("オレンジ", 0xFFB45F06.toInt()),
+    RED("赤", 0xFFB4233A.toInt()),
+    PURPLE("紫", 0xFF6D4AC8.toInt()),
+    PINK("ピンク", 0xFFC2437B.toInt()),
+    GRAY("グレー", 0xFF4B5563.toInt())
+}
+
+enum class ListDensity(val label: String) {
+    COMPACT("コンパクト"), COMFORTABLE("標準"), SPACIOUS("ゆったり")
+}
+
+enum class ListFontScale(val label: String, val nameSp: Float, val metaSp: Float) {
+    SMALL("小", 14f, 11f), NORMAL("標準", 15f, 12f), LARGE("大", 17f, 13f)
+}
+
+enum class ViewMode(val label: String) {
+    LIST("一覧"), GRID("グリッド")
 }

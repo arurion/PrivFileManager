@@ -4,15 +4,15 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@drawable/bg_environment">
+    android:background="?attr/colorSurface">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/editorToolbar"
         android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@drawable/bg_chrome_glass"
-        android:titleTextColor="@color/text_on_chrome" />
+        android:background="?attr/colorSurfaceContainer"
+        android:titleTextColor="?attr/colorOnSurface" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -24,7 +24,7 @@
         android:tag="glass_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_content">
+        android:background="?attr/colorSurface">
 
         <EditText
             android:id="@+id/editorText"
@@ -33,7 +33,7 @@
             android:gravity="top|start"
             android:inputType="textMultiLine|textNoSuggestions"
             android:typeface="monospace"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:padding="16dp"
             android:background="@android:color/transparent" />
     </ScrollView>
@@ -55,7 +55,7 @@
             android:layout_weight="1"
             android:hint="検索文字列"
             android:inputType="text"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:imeOptions="actionSearch"
             android:singleLine="true" />
 
@@ -64,7 +64,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="8dp"
-            android:textColor="@color/text_secondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp" />
 
         <ImageButton
@@ -91,7 +91,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_add"
             android:rotation="45"
-            app:tint="@color/text_secondary"
+            app:tint="?attr/colorOnSurfaceVariant"
             android:contentDescription="検索を閉じる" />
 
     </LinearLayout>

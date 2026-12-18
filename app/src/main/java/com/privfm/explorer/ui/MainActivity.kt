@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.privfm.explorer.R
@@ -32,6 +33,8 @@ import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ExternalOpener
 import com.privfm.explorer.util.GlassTheme
+import com.privfm.explorer.util.UiTheme
+import com.privfm.explorer.util.ViewMode
 import com.privfm.explorer.util.SafPathResolver
 import com.privfm.explorer.util.TermuxIntegration
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +118,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UiTheme.apply(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)
@@ -187,8 +191,10 @@ class MainActivity : AppCompatActivity() {
             isSelected = { entry -> selectedPaths.contains(entry.path) },
             onToggleSelect = { entry -> toggleSelection(entry) }
         )
-        binding.fileListView.layoutManager = LinearLayoutManager(this)
         binding.fileListView.adapter = adapter
+        applyViewMode()
+        setupBottomBars()
+        setupPathBar()
 
         setupNavigationDrawer()
 
@@ -318,6 +324,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         GlassTheme.apply(this)
+        if (::adapter.isInitialized) {
+            applyViewMode()
+            updateBottomBars()
+            adapter.notifyDataSetChanged()
+            invalidateOptionsMenu()
+        }
         refreshStatusBar()
         checkPendingEditWriteBack()
         if (firstResume) {
@@ -359,6 +371,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (!selectionMode) {
+            if (!AppPreferences.toolbarShowSort) menu.findItem(R.id.action_sort)?.isVisible = false
+            if (!AppPreferences.toolbarShowNew) {
+                menu.findItem(R.id.action_new_folder)?.isVisible = false
+                menu.findItem(R.id.action_new_file)?.isVisible = false
+            }
+            if (!AppPreferences.toolbarShowPaste) menu.findItem(R.id.action_paste)?.isVisible = false
+            if (!AppPreferences.toolbarShowSelection) {
+                menu.findItem(R.id.action_selection_mode)?.isVisible = false
+            }
             menu.findItem(R.id.action_paste)?.isEnabled = !ClipboardHolder.isEmpty()
             val searchItem = menu.findItem(R.id.action_search)
             searchMenuItem = searchItem
@@ -440,6 +461,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun applyViewMode() {
+        binding.fileListView.layoutManager = if (AppPreferences.viewMode == ViewMode.GRID) {
+            val widthDp = resources.configuration.screenWidthDp.coerceAtLeast(320)
+            val span = (widthDp / 112).coerceIn(3, 6)
+            GridLayoutManager(this, span).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int): Int =
+                        if (adapter.getItemViewType(position) == 0) span else 1
+                }
+            }
+        } else {
+            LinearLayoutManager(this)
+        }
+    }
+
+    private fun setupPathBar() {
+        binding.pathBar.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            clipboard.setPrimaryClip(
+                android.content.ClipData.newPlainText("path", currentPath)
+            )
+            Toast.makeText(this, "パスをコピーしました", Toast.LENGTH_SHORT).show()
+        }
+        binding.pathBar.setOnLongClickListener {
+            if (!isPickMode && !isCreateDocumentMode) showGoToPathDialog()
+            true
+        }
+    }
+
+    private fun setupBottomBars() {
+        binding.bottomUp.setOnClickListener { navigateUp() }
+        binding.bottomPaste.setOnClickListener { pasteClipboard() }
+        binding.bottomNew.setOnClickListener { showCreateChoiceMenu(it) }
+        binding.bottomSort.setOnClickListener { showSortDialog() }
+        binding.bottomSelect.setOnClickListener { setSelectionMode(true) }
+        binding.bottomCopy.setOnClickListener {
+            copySelectedToClipboard(ClipboardHolder.Mode.COPY)
+        }
+        binding.bottomCut.setOnClickListener {
+            copySelectedToClipboard(ClipboardHolder.Mode.CUT)
+        }
+        binding.bottomCompress.setOnClickListener { compressSelected() }
+        binding.bottomDelete.setOnClickListener { confirmDeleteSelected() }
+        binding.bottomMore.setOnClickListener { showSelectionMoreMenu() }
+        updateBottomBars()
+    }
+
+    private fun updateBottomBars() {
+        val show = AppPreferences.bottomActionBar && !isPickMode && !isCreateDocumentMode
+        binding.bottomBarNormal.visibility =
+            if (show && !selectionMode) android.view.View.VISIBLE else android.view.View.GONE
+        binding.bottomBarSelection.visibility =
+            if (show && selectionMode) android.view.View.VISIBLE else android.view.View.GONE
+        // 下部バーがある通常時はFABを重ねない(新規はバーから)
+        if (!isPickMode && !isCreateDocumentMode) {
+            binding.fabCreate.visibility =
+                if (show) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
+    }
+
     private fun refreshStatusBar() {
         // 初期表示はキャッシュ判定で即出し、正確な判定はバックグラウンドで行う
         // (Root判定のsu実行やADB再接続でUIスレッドを塞がない)
@@ -461,6 +545,8 @@ class MainActivity : AppCompatActivity() {
         }
         val text = "モード: $engineLabel$scope / $sortLabel$hiddenLabel$searchLabel"
         binding.statusBar.text = text
+        binding.pathBar.text = currentPath
+        binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)
             ?.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
@@ -600,7 +686,11 @@ class MainActivity : AppCompatActivity() {
             if (isCurrent) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
         )
         segBinding.segmentLabel.setTextColor(
-            getColor(if (isCurrent) R.color.text_primary else R.color.text_secondary)
+            UiTheme.themeColor(
+                this,
+                if (isCurrent) com.google.android.material.R.attr.colorOnSurface
+                else com.google.android.material.R.attr.colorOnSurfaceVariant
+            )
         )
         segBinding.segmentSeparator.visibility =
             if (isCurrent) android.view.View.GONE else android.view.View.VISIBLE
@@ -1066,6 +1156,7 @@ class MainActivity : AppCompatActivity() {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
         }
         if (enabled) supportActionBar?.title = "${selectedPaths.size}件" else updateTitle()
+        updateBottomBars()
     }
 
     private fun toggleSelection(entry: FileEntry) {

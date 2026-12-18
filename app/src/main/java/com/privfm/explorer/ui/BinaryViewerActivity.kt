@@ -13,6 +13,7 @@ import com.privfm.explorer.fs.FileTypeDetector
 import com.privfm.explorer.fs.PrivilegedFileSystem
 import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.util.GlassTheme
+import com.privfm.explorer.util.UiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +37,7 @@ class BinaryViewerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UiTheme.apply(this)
         binding = ActivityBinaryViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)

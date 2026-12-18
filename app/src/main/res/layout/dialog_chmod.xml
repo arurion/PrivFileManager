@@ -6,33 +6,33 @@
     android:padding="20dp">
 
     <View android:layout_width="0dp" android:layout_height="0dp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="読み取り" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="12sp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="書き込み" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="12sp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="実行" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="読み取り" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="書き込み" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="実行" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" />
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="所有者" android:textColor="@color/text_primary" android:layout_marginTop="8dp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="所有者" android:textColor="?attr/colorOnSurface" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOwnerRead" android:contentDescription="所有者の読み取り" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOwnerWrite" android:contentDescription="所有者の書き込み" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOwnerExec" android:contentDescription="所有者の実行" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="グループ" android:textColor="@color/text_primary" android:layout_marginTop="8dp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="グループ" android:textColor="?attr/colorOnSurface" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkGroupRead" android:contentDescription="グループの読み取り" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkGroupWrite" android:contentDescription="グループの書き込み" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkGroupExec" android:contentDescription="グループの実行" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="その他" android:textColor="@color/text_primary" android:layout_marginTop="8dp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="その他" android:textColor="?attr/colorOnSurface" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOtherRead" android:contentDescription="その他の読み取り" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOtherWrite" android:contentDescription="その他の書き込み" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkOtherExec" android:contentDescription="その他の実行" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="特殊" android:textColor="@color/text_primary" android:layout_marginTop="8dp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="特殊" android:textColor="?attr/colorOnSurface" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkSetuid" android:contentDescription="setuid" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkSetgid" android:contentDescription="setgid" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
     <CheckBox android:id="@+id/chkSticky" android:contentDescription="sticky" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_columnWeight="1" android:layout_marginTop="8dp" />
 
     <View android:layout_width="0dp" android:layout_height="0dp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="setuid" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="11sp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="setgid" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="11sp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="sticky" android:layout_columnWeight="1" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="11sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="setuid" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="11sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="setgid" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="11sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="sticky" android:layout_columnWeight="1" android:gravity="center" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="11sp" />
 
 </GridLayout>
