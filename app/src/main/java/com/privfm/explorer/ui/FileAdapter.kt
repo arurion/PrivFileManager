@@ -160,9 +160,9 @@ class FileAdapter(
         holder.metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, font.metaSp)
         if (!grid) {
             val minHeightDp = when (density) {
-                ListDensity.COMPACT -> 48
-                ListDensity.COMFORTABLE -> 60
-                ListDensity.SPACIOUS -> 72
+                ListDensity.COMPACT -> 44
+                ListDensity.COMFORTABLE -> 52
+                ListDensity.SPACIOUS -> 64
             }
             holder.itemView.minimumHeight =
                 (minHeightDp * holder.itemView.resources.displayMetrics.density).toInt()

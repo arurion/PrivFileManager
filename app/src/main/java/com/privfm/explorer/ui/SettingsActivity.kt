@@ -14,6 +14,7 @@ import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AccentPreset
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.BottomBarOrder
 import com.privfm.explorer.util.ColorSource
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.ListDensity
@@ -226,6 +227,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         addSwitchRow(container, "下部アクションバー", AppPreferences.bottomActionBar) {
             AppPreferences.bottomActionBar = it
+        }
+        addChoiceRow(container, "下部バーの並び順", AppPreferences.bottomBarOrder.label) {
+            choose("下部バーの並び順", BottomBarOrder.entries.map { it.label },
+                BottomBarOrder.entries.indexOf(AppPreferences.bottomBarOrder)) { picked ->
+                AppPreferences.bottomBarOrder = BottomBarOrder.entries[picked]
+                buildAppearanceSettings()
+            }
         }
         addSwitchRow(container, "ツールバーに「並び替え」", AppPreferences.toolbarShowSort) {
             AppPreferences.toolbarShowSort = it

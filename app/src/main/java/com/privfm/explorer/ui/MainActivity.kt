@@ -478,7 +478,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupPathBar() {
-        binding.pathBar.setOnClickListener {
+        binding.pathUpButton.setOnClickListener { navigateUp() }
+        binding.pathRefreshButton.setOnClickListener {
+            loadDirectory(currentPath, clearSelection = false)
+        }
+        binding.breadcrumbScroll.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
             clipboard.setPrimaryClip(
@@ -486,7 +490,7 @@ class MainActivity : AppCompatActivity() {
             )
             Toast.makeText(this, "パスをコピーしました", Toast.LENGTH_SHORT).show()
         }
-        binding.pathBar.setOnLongClickListener {
+        binding.breadcrumbScroll.setOnLongClickListener {
             if (!isPickMode && !isCreateDocumentMode) showGoToPathDialog()
             true
         }
@@ -522,6 +526,26 @@ class MainActivity : AppCompatActivity() {
                 if (show) android.view.View.GONE else android.view.View.VISIBLE
         }
         binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
+        applyBottomBarOrder()
+    }
+
+    private fun applyBottomBarOrder() {
+        val order = when (AppPreferences.bottomBarOrder) {
+            com.privfm.explorer.util.BottomBarOrder.STANDARD -> listOf(
+                binding.bottomUp, binding.bottomPaste, binding.bottomNew,
+                binding.bottomSort, binding.bottomSelect
+            )
+            com.privfm.explorer.util.BottomBarOrder.CREATE_FIRST -> listOf(
+                binding.bottomNew, binding.bottomPaste, binding.bottomUp,
+                binding.bottomSort, binding.bottomSelect
+            )
+            com.privfm.explorer.util.BottomBarOrder.SELECT_FIRST -> listOf(
+                binding.bottomSelect, binding.bottomSort, binding.bottomNew,
+                binding.bottomPaste, binding.bottomUp
+            )
+        }
+        order.forEach { binding.bottomBarNormal.removeView(it) }
+        order.forEach { binding.bottomBarNormal.addView(it) }
     }
 
     private fun refreshStatusBar() {
@@ -543,9 +567,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
-        val text = "モード: $engineLabel$scope / $sortLabel$hiddenLabel$searchLabel"
+        val text = "モード: $engineLabel$scope / $sortLabel / ${visibleEntries.size}件" +
+            "$hiddenLabel$searchLabel / $currentPath"
         binding.statusBar.text = text
-        binding.pathBar.text = currentPath
         binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)

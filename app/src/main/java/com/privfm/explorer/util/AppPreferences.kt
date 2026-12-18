@@ -40,6 +40,7 @@ object AppPreferences {
     private const val KEY_SHOW_PERMISSIONS = "show_permissions"
     private const val KEY_SHOW_OWNER = "show_owner"
     private const val KEY_BOTTOM_BAR = "bottom_action_bar"
+    private const val KEY_BOTTOM_ORDER = "bottom_bar_order"
     private const val KEY_TOOLBAR_SORT = "toolbar_sort"
     private const val KEY_TOOLBAR_NEW = "toolbar_new"
     private const val KEY_TOOLBAR_PASTE = "toolbar_paste"
@@ -228,6 +229,11 @@ object AppPreferences {
         get() = safeBoolean(KEY_BOTTOM_BAR, true)
         set(value) = prefs.edit().putBoolean(KEY_BOTTOM_BAR, value).apply()
 
+    var bottomBarOrder: BottomBarOrder
+        get() = BottomBarOrder.entries.find { it.name == safeString(KEY_BOTTOM_ORDER, null) }
+            ?: BottomBarOrder.STANDARD
+        set(value) = prefs.edit().putString(KEY_BOTTOM_ORDER, value.name).apply()
+
     var toolbarShowSort: Boolean
         get() = safeBoolean(KEY_TOOLBAR_SORT, true)
         set(value) = prefs.edit().putBoolean(KEY_TOOLBAR_SORT, value).apply()
@@ -289,4 +295,8 @@ enum class ListFontScale(val label: String, val nameSp: Float, val metaSp: Float
 
 enum class ViewMode(val label: String) {
     LIST("一覧"), GRID("グリッド")
+}
+
+enum class BottomBarOrder(val label: String) {
+    STANDARD("標準"), CREATE_FIRST("作成優先"), SELECT_FIRST("選択優先")
 }
