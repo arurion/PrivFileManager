@@ -1,12 +1,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#4CAF50"
-        android:pathData="M24,38 L48,38 L54,46 L84,46 L84,78 L24,78 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M40,58 L48,66 L68,46 L74,52 L48,78 L34,64 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- ガラス板 -->
+    <path android:fillColor="#8A68B4FF"
+        android:pathData="M22,22 L86,22 Q90,22 90,26 L90,82 Q90,86 86,86 L22,86 Q18,86 18,82 L18,26 Q18,22 22,22 Z" />
+    <!-- 上部の光沢 -->
+    <path android:fillColor="#59FFFFFF"
+        android:pathData="M22,22 L86,22 Q90,22 90,26 L90,44 L18,60 L18,26 Q18,22 22,22 Z" />
+    <!-- フォルダ -->
+    <path android:fillColor="#1F6FEB"
+        android:pathData="M30,44 L48,44 L54,52 L78,52 L78,76 Q78,79 75,79 L33,79 Q30,79 30,76 Z" />
+    <path android:fillColor="#BEDFFF"
+        android:pathData="M30,56 L78,56 L78,76 Q78,79 75,79 L33,79 Q30,79 30,76 Z" />
+    <!-- 差し色の指標 -->
+    <path android:fillColor="#F472B6"
+        android:pathData="M72,30 m-4,0 a4,4 0,1 1,8 0 a4,4 0,1 1,-8 0" />
 </vector>

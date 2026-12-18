@@ -15,11 +15,13 @@ class PrivFmApplication : Application() {
         AppPreferences.init(this)
         ShellManager.init(this)
 
-        // Android 12+ では端末の壁紙から生成されるMaterial You(Dynamic Color)を最優先で適用する。
-        // これはAOSP自身(設定アプリ・ファイルアプリ等)が使う標準の配色機構であり、
-        // 独自パレットより先にこちらを使うことで「AOSPに近い配色」を実現する。
-        // 非対応端末(Android 11以前)では自動的に静的テーマ(values / values-night)にフォールバックする。
-        DynamicColors.applyToActivitiesIfAvailable(this)
+        // Dynamic Color(Material You)は設定で有効化した場合のみ適用する。
+        // 既定はtinted-glassの固定トークンで、枠・本体・選択色が単一ティントから
+        // 派生する。有効化しても変わるのはMaterial部品の色ロールだけであり、
+        // ガラスの面は固定トークンのままになる(設定画面にもその旨を表示)。
+        if (AppPreferences.dynamicColor) {
+            DynamicColors.applyToActivitiesIfAvailable(this)
+        }
 
         // Shizukuのバインダーが (再)接続された際のログ用リスナー。
         // 実際の権限リクエスト結果は各Activity側のリスナーで処理する。

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ドロワー: 下の一覧が透けると読めないため不透明等価色+光沢で表現する -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_wide_opaque" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/glass_sheen_top"
+                android:centerColor="@color/glass_sheen_bottom"
+                android:endColor="@color/glass_sheen_bottom"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:width="1dp" android:gravity="right">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/chrome_edge" />
+        </shape>
+    </item>
+</layer-list>

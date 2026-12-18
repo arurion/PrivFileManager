@@ -4,19 +4,39 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_environment">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/editorToolbar"
+        android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@color/content_surface"
+        android:background="@drawable/bg_chrome_glass"
         android:titleTextColor="@color/text_on_chrome" />
 
-    <View
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/chrome_edge_highlight" />
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+    <ScrollView
+        android:id="@+id/editorScroll"
+        android:tag="glass_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_content">
+
+        <EditText
+            android:id="@+id/editorText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top|start"
+            android:inputType="textMultiLine|textNoSuggestions"
+            android:typeface="monospace"
+            android:textColor="@color/text_primary"
+            android:padding="16dp"
+            android:background="@android:color/transparent" />
+    </ScrollView>
 
     <LinearLayout
         android:id="@+id/findBar"
@@ -24,7 +44,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@color/content_surface"
+        android:background="@drawable/bg_chrome_opaque"
         android:padding="8dp"
         android:visibility="gone">
 
@@ -49,16 +69,16 @@
 
         <ImageButton
             android:id="@+id/btnFindPrev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_arrow_upward"
             android:contentDescription="前を検索" />
 
         <ImageButton
             android:id="@+id/btnFindNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:rotation="180"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_arrow_upward"
@@ -66,8 +86,8 @@
 
         <ImageButton
             android:id="@+id/btnFindClose"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_add"
             android:rotation="45"
@@ -76,22 +96,6 @@
 
     </LinearLayout>
 
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@color/content_surface">
-
-        <EditText
-            android:id="@+id/editorText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:typeface="monospace"
-            android:textColor="@color/text_primary"
-            android:padding="16dp"
-            android:background="@android:color/transparent" />
-    </ScrollView>
+    </FrameLayout>
 
 </LinearLayout>

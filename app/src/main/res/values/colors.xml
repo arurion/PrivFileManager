@@ -1,25 +1,70 @@
 <resources>
-    <color name="ic_launcher_background">#1B1F27</color>
+    <color name="ic_launcher_background">#D0E8FF</color>
 
-    <!-- Dynamic Color非対応端末向けのフォールバックパレット。
-         AOSP/Material3のtonal色ロールに合わせて定義し、単色ベタ塗りではなく
-         surface(表面)を基調にした落ち着いた配色にする(DocumentsUI等の設定/ファイル
-         系システムアプリに近い見た目)。 -->
-    <color name="bg_base">#F5F7FA</color>
-    <color name="content_surface">#FFFFFF</color>
-    <color name="surface_variant">#E5E9EF</color>
+    <!--
+      tinted-glass-ui-philosophy のトークン。
+      ティント色(glass_tint)と透明度を分けて持ち、枠(クローム)はすべて
+      同じティントから派生させる。本体は青みのある枠と対になる白の半透明。
+      Androidの通常Viewにはbackdrop-filter相当がないため、背景の環境光
+      グラデーション(bg_environment)との重なりで透明度の段差を見せる。
+      不透明等価色(*_opaque)は、ドロワーやダイアログなど下の文字が透けると
+      読めなくなる面と、ガラス効果オフ時の縮退に使う。
+    -->
+    <color name="bg_base">#EAF5FF</color>
+    <color name="bg_gradient_start">#F6FAFF</color>
+    <color name="bg_gradient_mid">#E6F2FF</color>
+    <color name="bg_gradient_end">#ECEFFF</color>
 
-    <!-- アクセント(選択状態・強調・リンク色など) -->
-    <color name="chrome_tint">#2F6FED</color>
-    <color name="chrome_tint_glass">#332F6FED</color>
-    <color name="chrome_edge_highlight">#33000000</color>
+    <color name="glass_tint">#68B4FF</color>
+    <color name="glass_inactive">#2468B4FF</color>
+    <color name="glass_wide">#3368B4FF</color>
+    <color name="glass_standard">#5768B4FF</color>
+    <color name="glass_active">#8A68B4FF</color>
+    <color name="glass_inactive_opaque">#D8ECFF</color>
+    <color name="glass_wide_opaque">#D0E8FF</color>
+    <color name="glass_standard_opaque">#BEDFFF</color>
+    <color name="glass_active_opaque">#A4D2FF</color>
+    <color name="glass_sheen_top">#40FFFFFF</color>
+    <color name="glass_sheen_bottom">#00FFFFFF</color>
 
-    <color name="text_primary">#1B1F27</color>
-    <color name="text_secondary">#5B6472</color>
-    <color name="text_on_chrome">#1B1F27</color>
+    <color name="content_surface">#A3FFFFFF</color>
+    <color name="content_surface_opaque">#F7FBFF</color>
+    <color name="surface_variant">#DCEBF8</color>
 
-    <color name="state_selected">#1A2F6FED</color>
-    <color name="state_pressed">#332F6FED</color>
+    <!-- アクセント(実行ボタン・FAB・強調)。白文字で4.5:1以上を確保する濃さ -->
+    <color name="chrome_tint">#1F6FEB</color>
+    <color name="chrome_tint_glass">@color/glass_standard</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="accent_pop">#F472B6</color>
 
-    <color name="danger">#D14343</color>
+    <!-- 縁: 下端の引き締めと上端のハイライト(光源は左上) -->
+    <color name="chrome_edge">#701E3A64</color>
+    <color name="chrome_edge_highlight">#C7FFFFFF</color>
+    <color name="color_outline">#8AA9C4</color>
+    <color name="scrim">#331E3A64</color>
+
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#3D5A78</color>
+    <color name="text_on_chrome">#0F172A</color>
+
+    <color name="state_selected">#4D68B4FF</color>
+    <color name="state_pressed">#3368B4FF</color>
+
+    <color name="danger">#B4233A</color>
+
+    <color name="inverse_surface">#12263F</color>
+    <color name="inverse_on_surface">#EAF5FF</color>
+    <color name="inverse_primary">#8FC2FF</color>
+
+    <!-- ファイル種別アイコンの色(トーンを揃えた判別用の色) -->
+    <color name="icon_folder">#1F6FEB</color>
+    <color name="icon_image">#C2437B</color>
+    <color name="icon_video">#6D4AC8</color>
+    <color name="icon_audio">#0E7C86</color>
+    <color name="icon_archive">#9A6206</color>
+    <color name="icon_pdf">#B4233A</color>
+    <color name="icon_apk">#1E7A3C</color>
+    <color name="icon_code">#1F6FEB</color>
+    <color name="icon_document">#47617E</color>
+    <color name="icon_generic">#5B7A99</color>
 </resources>

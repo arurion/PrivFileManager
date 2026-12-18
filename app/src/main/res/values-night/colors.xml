@@ -1,20 +1,59 @@
 <resources>
-    <color name="ic_launcher_background">#1B1F27</color>
+    <color name="ic_launcher_background">#1C3351</color>
 
-    <color name="bg_base">#121417</color>
-    <color name="content_surface">#1B1F24</color>
-    <color name="surface_variant">#2A2F36</color>
+    <!-- ダークは灰色に寄せず、深い紺のティントガラスにする -->
+    <color name="bg_base">#0B1626</color>
+    <color name="bg_gradient_start">#0D1B30</color>
+    <color name="bg_gradient_mid">#0B1626</color>
+    <color name="bg_gradient_end">#141B33</color>
 
-    <color name="chrome_tint">#7DA6FF</color>
-    <color name="chrome_tint_glass">#337DA6FF</color>
-    <color name="chrome_edge_highlight">#33FFFFFF</color>
+    <color name="glass_tint">#5EA8FF</color>
+    <color name="glass_inactive">#245EA8FF</color>
+    <color name="glass_wide">#335EA8FF</color>
+    <color name="glass_standard">#575EA8FF</color>
+    <color name="glass_active">#8A5EA8FF</color>
+    <color name="glass_inactive_opaque">#172A44</color>
+    <color name="glass_wide_opaque">#1C3351</color>
+    <color name="glass_standard_opaque">#274870</color>
+    <color name="glass_active_opaque">#38659B</color>
+    <color name="glass_sheen_top">#26FFFFFF</color>
+    <color name="glass_sheen_bottom">#00FFFFFF</color>
 
-    <color name="text_primary">#ECEFF3</color>
-    <color name="text_secondary">#A7B0BD</color>
-    <color name="text_on_chrome">#ECEFF3</color>
+    <color name="content_surface">#D916263D</color>
+    <color name="content_surface_opaque">#16263D</color>
+    <color name="surface_variant">#1E324E</color>
 
-    <color name="state_selected">#267DA6FF</color>
-    <color name="state_pressed">#407DA6FF</color>
+    <color name="chrome_tint">#7DB8FF</color>
+    <color name="chrome_tint_glass">@color/glass_standard</color>
+    <color name="on_accent">#0B1F3A</color>
+    <color name="accent_pop">#F9A8C9</color>
 
-    <color name="danger">#FF8A80</color>
+    <color name="chrome_edge">#52FFFFFF</color>
+    <color name="chrome_edge_highlight">#73FFFFFF</color>
+    <color name="color_outline">#3D5A78</color>
+    <color name="scrim">#66050B16</color>
+
+    <color name="text_primary">#EAF5FF</color>
+    <color name="text_secondary">#A9C3DE</color>
+    <color name="text_on_chrome">#EAF5FF</color>
+
+    <color name="state_selected">#4D5EA8FF</color>
+    <color name="state_pressed">#335EA8FF</color>
+
+    <color name="danger">#FF8FA3</color>
+
+    <color name="inverse_surface">#D0E8FF</color>
+    <color name="inverse_on_surface">#0F172A</color>
+    <color name="inverse_primary">#1F6FEB</color>
+
+    <color name="icon_folder">#7DB8FF</color>
+    <color name="icon_image">#F29BC0</color>
+    <color name="icon_video">#B79CFF</color>
+    <color name="icon_audio">#5FD3DC</color>
+    <color name="icon_archive">#E8B45A</color>
+    <color name="icon_pdf">#FF8FA3</color>
+    <color name="icon_apk">#6FD598</color>
+    <color name="icon_code">#7DB8FF</color>
+    <color name="icon_document">#9FB8D4</color>
+    <color name="icon_generic">#8FA9C4</color>
 </resources>

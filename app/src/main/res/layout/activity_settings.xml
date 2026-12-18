@@ -4,13 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_environment">
 
     <LinearLayout
+        android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@color/content_surface">
+        android:background="@drawable/bg_chrome_glass">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/settingsToolbar"
@@ -20,15 +21,13 @@
             android:titleTextColor="@color/text_on_chrome"
             app:title="@string/menu_settings" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/chrome_edge_highlight" />
     </LinearLayout>
 
 <ScrollView
+    android:tag="glass_content"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_content">
 
 <LinearLayout
     android:layout_width="match_parent"
@@ -40,6 +39,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="使用するシェルエンジン"
+        android:textSize="16sp"
         android:textStyle="bold"
         android:textColor="@color/text_primary"
         android:layout_marginBottom="12dp" />
@@ -55,7 +55,7 @@
             android:layout_height="wrap_content"
             android:textColor="@color/text_primary"
             android:buttonTint="@color/chrome_tint"
-            android:text="自動 (Shizuku優先 &gt; Root &gt; 通常)"
+            android:text="自動 (Shizuku &gt; Root &gt; ADB &gt; 通常)"
             android:checked="true" />
 
         <RadioButton
@@ -91,6 +91,14 @@
             android:text="通常権限のみ" />
 
     </RadioGroup>
+
+    <TextView
+        android:id="@+id/engineStatusView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary" />
 
     <LinearLayout
         android:id="@+id/adbSettingsGroup"
@@ -225,6 +233,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="表示・操作"
+        android:textSize="16sp"
         android:textStyle="bold"
         android:textColor="@color/text_primary"
         android:layout_marginBottom="4dp" />
@@ -246,12 +255,66 @@
         android:text="削除前に確認ダイアログを表示する" />
 
     <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchGlassEffect"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_primary"
+        android:text="ガラス効果(半透明の枠と本体)を使う" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchDynamicColor"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_primary"
+        android:text="Material You(Dynamic Color)を使う" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary"
+        android:text="Dynamic Colorはボタンやダイアログ等の部品色だけが壁紙色になります。変更はアプリ再起動後に反映されます。" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/switchBottomSheetMenus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:textColor="@color/text_primary"
         android:text="操作メニューを下からのシート形式で表示する" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginVertical="20dp"
+        android:background="@color/surface_variant" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="ブックマーク"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        android:layout_marginBottom="4dp" />
+
+    <TextView
+        android:id="@+id/bookmarkStatusView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary" />
+
+    <Button
+        android:id="@+id/clearBookmarksButton"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="外部ストレージのブックマークをすべて削除" />
 
 </LinearLayout>
 </ScrollView>

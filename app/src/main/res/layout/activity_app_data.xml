@@ -4,13 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_environment">
 
     <LinearLayout
+        android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@color/content_surface">
+        android:background="@drawable/bg_chrome_glass">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/appDataToolbar"
@@ -26,21 +27,33 @@
             android:paddingHorizontal="16dp"
             android:paddingBottom="10dp"
             android:textSize="12sp"
-            android:textColor="@color/text_on_chrome"
-            android:alpha="0.85"
+            android:textColor="@color/text_secondary"
             android:text="debuggable=true のアプリのみ一覧表示されます (run-as対象)" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/chrome_edge_highlight" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/appListView"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@color/content_surface" />
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/appListView"
+            android:tag="glass_content"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_content" />
+
+        <TextView
+            android:id="@+id/appEmptyView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:padding="32dp"
+            android:gravity="center"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone" />
+    </FrameLayout>
 
 </LinearLayout>

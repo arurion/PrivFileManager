@@ -22,6 +22,7 @@ import com.privfm.explorer.fs.ClipboardHolder
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
 import com.privfm.explorer.fs.PrivilegedFileSystem
+import com.privfm.explorer.fs.ShellQuote
 import com.privfm.explorer.fs.SortMode
 import com.privfm.explorer.fs.sortEntries
 import com.privfm.explorer.service.ArchiveService
@@ -30,6 +31,7 @@ import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ExternalOpener
+import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.SafPathResolver
 import com.privfm.explorer.util.TermuxIntegration
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,11 @@ class MainActivity : AppCompatActivity() {
 
     private var currentPath: String = "/"
     private var currentEntries: List<FileEntry> = emptyList()
+    private var visibleEntries: List<FileEntry> = emptyList()
     private var searchQuery: String = ""
+    private var loadGeneration: Int = 0
+    private var firstResume: Boolean = true
+    private var pendingEditDialogShowing: Boolean = false
     private var searchMenuItem: android.view.MenuItem? = null
     private var sortMode: SortMode = AppPreferences.sortMode
     private var sortAscending: Boolean = AppPreferences.sortAscending
@@ -89,7 +95,10 @@ class MainActivity : AppCompatActivity() {
                 if (success) "処理が完了しました" else "処理に失敗しました: $message",
                 Toast.LENGTH_LONG
             ).show()
-            if (success) loadDirectory(currentPath)
+            val refreshPath = intent.getStringExtra(ArchiveService.EXTRA_REFRESH_PATH)
+            if (success && (refreshPath == null || refreshPath == currentPath)) {
+                loadDirectory(currentPath, clearSelection = false)
+            }
         }
     }
 
@@ -108,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        GlassTheme.apply(this)
         setSupportActionBar(binding.toolbar)
         // ツールバー左上のアイコンは、Amaze/Material Files/AOSP DocumentsUIと同様に
         // 常時「クイックアクセスを開くハンバーガー」の役割に統一する。
@@ -135,6 +145,26 @@ class MainActivity : AppCompatActivity() {
         if (isPickMode || isCreateDocumentMode) {
             rootPath = currentPath
         }
+        // 回転・再生成時は現在地と検索・選択・書き戻し保留を復元する
+        if (savedInstanceState != null) {
+            currentPath = savedInstanceState.getString(STATE_CURRENT_PATH) ?: currentPath
+            searchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY).orEmpty()
+            selectionMode = savedInstanceState.getBoolean(STATE_SELECTION_MODE)
+            selectedPaths.clear()
+            selectedPaths.addAll(
+                savedInstanceState.getStringArrayList(STATE_SELECTED_PATHS).orEmpty()
+            )
+            val cachePath = savedInstanceState.getString(STATE_PENDING_CACHE)
+            val originalPath = savedInstanceState.getString(STATE_PENDING_ORIGINAL)
+            if (cachePath != null && originalPath != null) {
+                pendingEdit = PendingEdit(
+                    File(cachePath),
+                    originalPath,
+                    savedInstanceState.getString(STATE_PENDING_RUN_AS),
+                    savedInstanceState.getLong(STATE_PENDING_MTIME)
+                )
+            }
+        }
         supportActionBar?.title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
 
         // 他アプリからGET_CONTENT/PICK/CREATE_DOCUMENTで呼び出された場合は「選択モード」になる。
@@ -161,13 +191,77 @@ class MainActivity : AppCompatActivity() {
 
         setupNavigationDrawer()
 
-        binding.fabCreate.setOnClickListener {
-            if (isCreateDocumentMode) createDocumentAndReturn() else showCreateChoiceMenu(it)
+        // ピッカー経由ではドロワーの特権導線を出さない(選択に必要な範囲に絞る)
+        if (isPickMode || isCreateDocumentMode) {
+            binding.drawerLayout.setDrawerLockMode(
+                androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED
+            )
+            supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_arrow_back)
         }
+        // 複数選択ピッカーではFABが「選択確定」になる
+        if (isPickMode && !allowMultiplePick) {
+            binding.fabCreate.visibility = android.view.View.GONE
+        } else if (isCreateDocumentMode) {
+            binding.fabCreate.setImageResource(R.drawable.ic_check)
+            binding.fabCreate.contentDescription = "ここに保存"
+        } else if (allowMultiplePick) {
+            binding.fabCreate.setImageResource(R.drawable.ic_check)
+            binding.fabCreate.contentDescription = "選択を確定"
+        }
+        binding.fabCreate.setOnClickListener {
+            when {
+                isCreateDocumentMode -> createDocumentAndReturn()
+                allowMultiplePick -> confirmMultiplePick()
+                else -> showCreateChoiceMenu(it)
+            }
+        }
+        if (selectionMode) setSelectionMode(true)
 
         refreshStatusBar()
-        if (runAsPackage == null) maybeRequestAllFilesAccess()
-        loadDirectory(currentPath)
+        if (runAsPackage == null && !isPickMode && !isCreateDocumentMode) {
+            maybeRequestAllFilesAccess()
+        }
+        loadDirectory(currentPath, clearSelection = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_CURRENT_PATH, currentPath)
+        outState.putString(STATE_SEARCH_QUERY, searchQuery)
+        outState.putBoolean(STATE_SELECTION_MODE, selectionMode)
+        outState.putStringArrayList(STATE_SELECTED_PATHS, ArrayList(selectedPaths))
+        pendingEdit?.let { pending ->
+            outState.putString(STATE_PENDING_CACHE, pending.cacheFile.absolutePath)
+            outState.putString(STATE_PENDING_ORIGINAL, pending.originalPath)
+            outState.putString(STATE_PENDING_RUN_AS, pending.runAsPackage)
+            outState.putLong(STATE_PENDING_MTIME, pending.originalMtime)
+        }
+    }
+
+    /** ピッカーで複数選択が要求されているか */
+    private val allowMultiplePick: Boolean by lazy {
+        isPickMode && intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+    }
+
+    /** ピッカーで受け付けるMIMEタイプ(空ならすべて) */
+    private fun pickMimeTypes(): List<String> {
+        val types = mutableListOf<String>()
+        intent.type?.let { types += it }
+        intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.let { types += it }
+        return types.filter { it.isNotBlank() && it != "*/*" }
+    }
+
+    private fun matchesPickMime(entry: FileEntry): Boolean {
+        val types = pickMimeTypes()
+        if (types.isEmpty() || entry.isDirectory) return true
+        val mime = ExternalOpener.mimeTypeFor(entry.name)
+        return types.any { pattern ->
+            when {
+                pattern == mime -> true
+                pattern.endsWith("/*") -> mime.startsWith(pattern.dropLast(1))
+                else -> false
+            }
+        }
     }
 
     /** GET_CONTENT/PICK: ファイルをタップしたら開かず、呼び出し元アプリへ選択結果を返す */
@@ -181,8 +275,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun maybeRequestAllFilesAccess() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!android.os.Environment.isExternalStorageManager() && !ShellManager.hasPrivilegedAccess()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !android.os.Environment.isExternalStorageManager()
+        ) {
+            // 特権判定はsu実行を伴うためUIスレッドでは行わない
+            lifecycleScope.launch(Dispatchers.IO) {
+                val privileged = ShellManager.hasPrivilegedAccess()
+                withContext(Dispatchers.Main) {
+                    if (!privileged && !isFinishing) showAllFilesAccessDialog()
+                }
+            }
+        }
+    }
+
+    private fun showAllFilesAccessDialog() {
+        if (true) {
+            if (true) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("ファイルアクセス許可が必要です")
                     .setMessage("Shizuku/Rootを使わない場合、全ファイルアクセスの許可が必要です。設定画面を開きますか?")
@@ -212,8 +320,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        GlassTheme.apply(this)
         refreshStatusBar()
         checkPendingEditWriteBack()
+        if (firstResume) {
+            firstResume = false
+        } else {
+            // 設定画面で隠しファイル表示やエンジンを変えた場合に反映する
+            rebuildNavigationDrawerMenu()
+            loadDirectory(currentPath, clearSelection = false)
+        }
         val filter = IntentFilter(ArchiveService.BROADCAST_ACTION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(archiveResultReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -235,6 +351,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
         menuInflater.inflate(if (selectionMode) R.menu.menu_selection else R.menu.menu_main, menu)
+        if (isPickMode || isCreateDocumentMode) {
+            // ピッカー経由では作成・貼り付け・特権要求などの操作を出さない
+            listOf(
+                R.id.action_new_folder, R.id.action_new_file, R.id.action_paste,
+                R.id.action_request_shizuku, R.id.action_root_check
+            ).forEach { menu.findItem(it)?.isVisible = false }
+            if (!allowMultiplePick) {
+                menu.findItem(R.id.action_selection_mode)?.isVisible = false
+            }
+        }
         if (!selectionMode) {
             menu.findItem(R.id.action_paste)?.isEnabled = !ClipboardHolder.isEmpty()
             val searchItem = menu.findItem(R.id.action_search)
@@ -278,7 +404,9 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
         return when (item.itemId) {
             R.id.action_request_shizuku -> {
-                if (!ShizukuShell.isAvailable() && Shizuku.pingBinder() && Shizuku.shouldShowRequestPermissionRationale()) {
+                if (!Shizuku.pingBinder()) {
+                    Toast.makeText(this, "Shizukuが起動していません。Shizukuアプリから開始してください", Toast.LENGTH_LONG).show()
+                } else if (!ShizukuShell.isAvailable() && Shizuku.shouldShowRequestPermissionRationale()) {
                     Toast.makeText(this, "Shizuku側の設定画面から手動で権限を許可してください", Toast.LENGTH_LONG).show()
                 } else {
                     ShizukuShell.requestPermission(REQ_SHIZUKU)
@@ -304,7 +432,11 @@ class MainActivity : AppCompatActivity() {
             R.id.action_delete_selected -> { confirmDeleteSelected(); true }
             R.id.action_selection_more -> { showSelectionMoreMenu(); true }
             android.R.id.home -> {
-                if (selectionMode) setSelectionMode(false) else binding.drawerLayout.openDrawer(binding.navigationView)
+                when {
+                    selectionMode -> setSelectionMode(false)
+                    isPickMode || isCreateDocumentMode -> onBackPressed()
+                    else -> binding.drawerLayout.openDrawer(binding.navigationView)
+                }
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -312,40 +444,98 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatusBar() {
-        val engine = ShellManager.current()
+        // 初期表示はキャッシュ判定で即出し、正確な判定はバックグラウンドで行う
+        // (Root判定のsu実行やADB再接続でUIスレッドを塞がない)
+        updateStatusText(ShellManager.currentLabelCached())
+        lifecycleScope.launch(Dispatchers.IO) {
+            val label = ShellManager.current().label()
+            withContext(Dispatchers.Main) { updateStatusText(label) }
+        }
+    }
+
+    private fun updateStatusText(engineLabel: String) {
         val scope = if (runAsPackage != null) " / run-as: $runAsPackage" else ""
-        binding.statusBar.text = "モード: ${engine.label()}$scope"
+        val sortLabel = "並び: ${sortMode.label}${if (sortAscending) "↑" else "↓"}"
+        val hiddenLabel = if (AppPreferences.showHiddenFiles) " / 隠し表示" else ""
+        val searchLabel = if (searchQuery.isNotBlank()) {
+            " / 検索「$searchQuery」${visibleEntries.size}件"
+        } else {
+            ""
+        }
+        val text = "モード: $engineLabel$scope / $sortLabel$hiddenLabel$searchLabel"
+        binding.statusBar.text = text
+        // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
+        binding.navigationView.getHeaderView(0)
+            ?.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
     }
 
     // ---- 読み込み・パンくず ----
 
-    private fun loadDirectory(path: String) {
-        binding.loadingIndicator.visibility = android.view.View.VISIBLE
+    private fun loadDirectory(path: String, clearSelection: Boolean = true) {
+        if (clearSelection && path != currentPath && selectionMode) {
+            // 別ディレクトリへ選択を持ち越さない(件数と実対象の食い違い防止)
+            setSelectionMode(false)
+        }
+        val generation = ++loadGeneration
+        binding.loadingOverlay.visibility = android.view.View.VISIBLE
+        binding.loadingText.text = "読み込み中: $path"
         lifecycleScope.launch(Dispatchers.IO) {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
             val result = fs.listDirectory(path)
             withContext(Dispatchers.Main) {
-                binding.loadingIndicator.visibility = android.view.View.GONE
-                result.onSuccess {
+                if (generation != loadGeneration) return@withContext
+                binding.loadingOverlay.visibility = android.view.View.GONE
+                result.onSuccess { entries ->
                     currentPath = path
-                    currentEntries = it
+                    currentEntries = entries
                     renderBreadcrumb(path)
+                    updateTitle()
                     applyFilterAndSort()
+                    refreshStatusBar()
                 }.onFailure {
                     Toast.makeText(this@MainActivity, "エラー: ${it.message}", Toast.LENGTH_LONG).show()
+                    applyFilterAndSort()
                 }
             }
+        }
+    }
+
+    private fun updateTitle() {
+        if (selectionMode) {
+            supportActionBar?.title = "${selectedPaths.size}件"
+            return
+        }
+        val folderName = currentPath.trimEnd('/').substringAfterLast('/')
+        supportActionBar?.title = when {
+            currentPath == "/" -> rootLabel
+            folderName.isNotEmpty() -> folderName
+            else -> intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         }
     }
 
     private fun applyFilterAndSort() {
         val hiddenFiltered = if (AppPreferences.showHiddenFiles) currentEntries
         else currentEntries.filter { !it.name.startsWith(".") }
-        val filtered = if (searchQuery.isBlank()) hiddenFiltered
+        val searchFiltered = if (searchQuery.isBlank()) hiddenFiltered
         else hiddenFiltered.filter { it.name.contains(searchQuery, ignoreCase = true) }
-        val sorted = sortEntries(filtered, sortMode, sortAscending)
+        val mimeFiltered = if (isPickMode) searchFiltered.filter { matchesPickMime(it) }
+        else searchFiltered
+        val sorted = sortEntries(mimeFiltered, sortMode, sortAscending)
+        visibleEntries = sorted
         val withParent = buildParentEntry()?.let { listOf(it) + sorted } ?: sorted
         adapter.submitList(withParent)
+
+        binding.emptyView.visibility =
+            if (sorted.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+        binding.emptyView.text = when {
+            searchQuery.isNotBlank() -> "「$searchQuery」に一致する項目はありません"
+            currentEntries.isNotEmpty() && hiddenFiltered.isEmpty() ->
+                "隠しファイルのみのフォルダです。設定で表示できます"
+            isPickMode && searchFiltered.isNotEmpty() ->
+                "選択できる種類のファイルがありません"
+            else -> "このフォルダは空です"
+        }
+        updateStatusText(ShellManager.currentLabelCached())
     }
 
     /**
@@ -377,20 +567,45 @@ class MainActivity : AppCompatActivity() {
      */
     private fun renderBreadcrumb(path: String) {
         binding.breadcrumbContainer.removeAllViews()
-        addBreadcrumbSegment(rootLabel, rootPath)
-
-        val relative = path.removePrefix(rootPath).trim('/')
-        if (relative.isEmpty()) return
-        var accumulated = rootPath.trimEnd('/')
-        for (seg in relative.split('/').filter { it.isNotEmpty() }) {
-            accumulated += "/$seg"
-            addBreadcrumbSegment(seg, accumulated)
+        val root = rootPath.trimEnd('/').ifEmpty { "/" }
+        val underRoot = root == "/" || path == root || path.startsWith("$root/")
+        if (underRoot) {
+            addBreadcrumbSegment(rootLabel, root, isCurrent = path == root)
+            val relative = if (root == "/") path.trim('/') else path.removePrefix(root).trim('/')
+            var accumulated = if (root == "/") "" else root
+            val segments = relative.split('/').filter { it.isNotEmpty() }
+            segments.forEachIndexed { index, seg ->
+                accumulated += "/$seg"
+                addBreadcrumbSegment(seg, accumulated, isCurrent = index == segments.lastIndex)
+            }
+        } else {
+            // ドロワーやパス指定でセッションルートの外へ出た場合は実パスを表示する
+            addBreadcrumbSegment("/", "/", isCurrent = path == "/")
+            var accumulated = ""
+            val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
+            segments.forEachIndexed { index, seg ->
+                accumulated += "/$seg"
+                addBreadcrumbSegment(seg, accumulated, isCurrent = index == segments.lastIndex)
+            }
+        }
+        // 現在セグメントが見えるよう末尾までスクロールする
+        binding.breadcrumbScroll.post {
+            binding.breadcrumbScroll.fullScroll(android.view.View.FOCUS_RIGHT)
         }
     }
 
-    private fun addBreadcrumbSegment(label: String, fullPath: String) {
+    private fun addBreadcrumbSegment(label: String, fullPath: String, isCurrent: Boolean) {
         val segBinding = ItemBreadcrumbBinding.inflate(layoutInflater, binding.breadcrumbContainer, false)
         segBinding.segmentLabel.text = label
+        segBinding.segmentLabel.setTypeface(
+            segBinding.segmentLabel.typeface,
+            if (isCurrent) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+        )
+        segBinding.segmentLabel.setTextColor(
+            getColor(if (isCurrent) R.color.text_primary else R.color.text_secondary)
+        )
+        segBinding.segmentSeparator.visibility =
+            if (isCurrent) android.view.View.GONE else android.view.View.VISIBLE
         segBinding.segmentLabel.setOnClickListener { loadDirectory(fullPath) }
         binding.breadcrumbContainer.addView(segBinding.root)
     }
@@ -457,42 +672,61 @@ class MainActivity : AppCompatActivity() {
         navPlacePaths.clear()
         navBookmarkPaths.clear()
 
-        val placesGroup = menu.addSubMenu("よく使う場所")
-        val places = linkedMapOf(
-            "内部ストレージ" to "/storage/emulated/0",
-            "Download" to "/storage/emulated/0/Download",
-            "Android/data" to "/storage/emulated/0/Android/data",
-            "デバイスのルート (/)" to "/",
-            "/system" to "/system",
-            "/data" to "/data"
-        )
-        var nextId = NAV_ID_PLACES_BASE
-        for ((label, path) in places) {
-            val id = nextId++
-            placesGroup.add(0, id, 0, label).setIcon(R.drawable.ic_folder)
-            navPlacePaths[id] = path
-        }
-
-        // SAF(ACTION_OPEN_DOCUMENT_TREE)経由で追加したブックマーク
-        // (SDカード等、通常権限だけではアクセスできない領域向け)
-        val bookmarks = AppPreferences.safBookmarks
-        if (bookmarks.isNotEmpty()) {
-            val bookmarkGroup = menu.addSubMenu("外部ストレージ")
-            var bookmarkId = NAV_ID_BOOKMARKS_BASE
-            for ((name, path) in bookmarks) {
-                val id = bookmarkId++
-                bookmarkGroup.add(0, id, 0, name).setIcon(R.drawable.ic_folder)
-                navBookmarkPaths[id] = path
+        if (runAsPackage == null) {
+            val placesGroup = menu.addSubMenu("よく使う場所")
+            val places = linkedMapOf(
+                "内部ストレージ" to "/storage/emulated/0",
+                "Download" to "/storage/emulated/0/Download",
+                "Android/data" to "/storage/emulated/0/Android/data",
+                "デバイスのルート (/)" to "/",
+                "/system" to "/system",
+                "/data" to "/data"
+            )
+            var nextId = NAV_ID_PLACES_BASE
+            for ((label, path) in places) {
+                val id = nextId++
+                val item = placesGroup.add(0, id, 0, label).setIcon(R.drawable.ic_folder)
+                item.isCheckable = true
+                item.isChecked = currentPath == path
+                navPlacePaths[id] = path
             }
+
+            val bookmarks = AppPreferences.safBookmarks
+            if (bookmarks.isNotEmpty()) {
+                val bookmarkGroup = menu.addSubMenu("外部ストレージ")
+                var bookmarkId = NAV_ID_BOOKMARKS_BASE
+                for ((name, path) in bookmarks) {
+                    val id = bookmarkId++
+                    val item = bookmarkGroup.add(0, id, 0, name).setIcon(R.drawable.ic_bookmark)
+                    item.isCheckable = true
+                    item.isChecked = currentPath == path
+                    navBookmarkPaths[id] = path
+                }
+            }
+            menu.add(0, NAV_ID_ADD_SAF, 0, "＋ 外部ストレージを追加").setIcon(R.drawable.ic_add)
+        } else {
+            // run-asセッションでは対象アプリのデータ領域の外への導線を出さない
+            val placesGroup = menu.addSubMenu("よく使う場所")
+            val item = placesGroup.add(0, NAV_ID_PLACES_BASE, 0, rootLabel)
+                .setIcon(R.drawable.ic_folder)
+            item.isCheckable = true
+            item.isChecked = currentPath == rootPath
+            navPlacePaths[NAV_ID_PLACES_BASE] = rootPath
         }
-        menu.add(0, NAV_ID_ADD_SAF, 0, "＋ 外部ストレージを追加").setIcon(R.drawable.ic_add)
 
         val toolsGroup = menu.addSubMenu("ツール")
         toolsGroup.add(0, NAV_ID_GO_TO_PATH, 0, "パスを指定して移動")
-        toolsGroup.add(0, NAV_ID_JUMP_FOREGROUND, 0, getString(R.string.action_jump_foreground_app))
-        toolsGroup.add(0, NAV_ID_APP_DATA, 0, getString(R.string.menu_app_data))
+            .setIcon(R.drawable.ic_path)
+        if (runAsPackage == null) {
+            toolsGroup.add(0, NAV_ID_JUMP_FOREGROUND, 0, getString(R.string.action_jump_foreground_app))
+                .setIcon(R.drawable.ic_apps)
+            toolsGroup.add(0, NAV_ID_APP_DATA, 0, getString(R.string.menu_app_data))
+                .setIcon(R.drawable.ic_apps)
+        }
         toolsGroup.add(0, NAV_ID_TERMUX, 0, getString(R.string.action_open_termux))
-        menu.add(0, NAV_ID_SETTINGS, 0, getString(R.string.menu_settings)).setIcon(R.drawable.ic_close)
+            .setIcon(R.drawable.ic_terminal)
+        menu.add(0, NAV_ID_SETTINGS, 0, getString(R.string.menu_settings))
+            .setIcon(R.drawable.ic_settings)
     }
 
     /**
@@ -526,7 +760,7 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return@registerForActivityResult
         }
-        val input = android.widget.EditText(this).apply { setText(resolvedPath.substringAfterLast('/')) }
+        val input = makeInputField(resolvedPath.substringAfterLast('/'), "ブックマーク名")
         MaterialAlertDialogBuilder(this)
             .setTitle("ブックマーク名")
             .setMessage("推定した保存先: $resolvedPath")
@@ -541,14 +775,38 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** ラベルと余白のある入力欄を作る(素のEditTextを直接ダイアログへ入れない) */
+    private fun makeInputField(initial: String, hint: String): android.widget.EditText {
+        val density = resources.displayMetrics.density
+        return android.widget.EditText(this).apply {
+            setText(initial)
+            this.hint = hint
+            setSingleLine(true)
+            setPadding(
+                (20 * density).toInt(), (12 * density).toInt(),
+                (20 * density).toInt(), (12 * density).toInt()
+            )
+            if (initial.isNotEmpty()) setSelection(initial.length)
+        }
+    }
+
     private fun showGoToPathDialog() {
-        val input = android.widget.EditText(this).apply { setText(currentPath) }
+        val input = makeInputField(currentPath, "絶対パス")
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.action_go_to_path))
             .setView(input)
             .setPositiveButton("移動") { _, _ ->
                 val path = input.text.toString().trim()
-                if (path.isNotEmpty()) loadDirectory(path)
+                if (path.isEmpty()) return@setPositiveButton
+                if (!path.startsWith("/")) {
+                    Toast.makeText(this, "絶対パスを入力してください", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (runAsPackage != null && !ShellQuote.isSameOrDescendant(rootPath, path)) {
+                    Toast.makeText(this, "このアプリのデータ領域の外へは移動できません", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                loadDirectory(path)
             }
             .setNegativeButton("キャンセル", null)
             .show()
@@ -563,12 +821,13 @@ class MainActivity : AppCompatActivity() {
      * 拾ってしまい実用に耐えなかったため、この一覧選択方式に置き換えている。
      */
     private fun jumpToForegroundApp() {
-        binding.loadingIndicator.visibility = android.view.View.VISIBLE
+        binding.loadingOverlay.visibility = android.view.View.VISIBLE
+        binding.loadingText.text = "実行中のアプリを確認しています…"
         lifecycleScope.launch(Dispatchers.IO) {
             val shell = ShellManager.current()
             if (!shell.isAvailable()) {
                 withContext(Dispatchers.Main) {
-                    binding.loadingIndicator.visibility = android.view.View.GONE
+                    binding.loadingOverlay.visibility = android.view.View.GONE
                     Toast.makeText(this@MainActivity, "実行中プロセスの取得にはShizukuまたはRootが必要です", Toast.LENGTH_LONG).show()
                 }
                 return@launch
@@ -579,7 +838,7 @@ class MainActivity : AppCompatActivity() {
             val candidates = debuggableApps.filter { it.packageName in running }
 
             withContext(Dispatchers.Main) {
-                binding.loadingIndicator.visibility = android.view.View.GONE
+                binding.loadingOverlay.visibility = android.view.View.GONE
                 if (candidates.isEmpty()) {
                     Toast.makeText(this@MainActivity, "実行中のdebuggableアプリが見つかりませんでした", Toast.LENGTH_LONG).show()
                     return@withContext
@@ -611,10 +870,17 @@ class MainActivity : AppCompatActivity() {
             R.id.chkOtherRead, R.id.chkOtherWrite, R.id.chkOtherExec
         ).map { dialogView.findViewById<android.widget.CheckBox>(it) }
 
-        // "drwxr-xr-x" のようなpermissions文字列末尾9文字を反映
+        // "drwxr-xr-x" のようなpermissions文字列末尾9文字を反映。
+        // s/S(setuid/setgid)とt/T(sticky)は実行ビットと特殊ビットの両方を表す
         val perm = entry.permissions.takeLast(9).padStart(9, '-')
         val flags = perm.map { it != '-' }
         checks.forEachIndexed { i, cb -> cb.isChecked = flags.getOrElse(i) { false } }
+        val chkSetuid = dialogView.findViewById<android.widget.CheckBox>(R.id.chkSetuid)
+        val chkSetgid = dialogView.findViewById<android.widget.CheckBox>(R.id.chkSetgid)
+        val chkSticky = dialogView.findViewById<android.widget.CheckBox>(R.id.chkSticky)
+        chkSetuid.isChecked = perm.getOrNull(2) in listOf('s', 'S')
+        chkSetgid.isChecked = perm.getOrNull(5) in listOf('s', 'S')
+        chkSticky.isChecked = perm.getOrNull(8) in listOf('t', 'T')
 
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.action_change_permissions))
@@ -629,14 +895,20 @@ class MainActivity : AppCompatActivity() {
                     }
                     mode = mode or (groupVal shl ((2 - group) * 3))
                 }
-                val octal = String.format("%03o", mode)
+                var special = 0
+                if (chkSetuid.isChecked) special = special or 0b100
+                if (chkSetgid.isChecked) special = special or 0b010
+                if (chkSticky.isChecked) special = special or 0b001
+                val octal = if (special != 0) String.format("%d%03o", special, mode)
+                else String.format("%03o", mode)
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
                     val result = fs.chmod(entry.path, octal)
                     withContext(Dispatchers.Main) {
                         result.onSuccess {
                             Toast.makeText(this@MainActivity, "権限を $octal に変更しました", Toast.LENGTH_SHORT).show()
-                            loadDirectory(currentPath)
+                            clearSearch()
+                            loadDirectory(currentPath, clearSelection = false)
                         }.onFailure { Toast.makeText(this@MainActivity, "変更失敗: ${it.message}", Toast.LENGTH_LONG).show() }
                     }
                 }
@@ -660,7 +932,11 @@ class MainActivity : AppCompatActivity() {
             val container = view.findViewById<android.widget.LinearLayout>(R.id.actionSheetItems)
             items.forEachIndexed { index, label ->
                 val itemView = layoutInflater.inflate(R.layout.item_action_sheet, container, false)
-                itemView.findViewById<android.widget.TextView>(R.id.actionItemText).text = label
+                val textView = itemView.findViewById<android.widget.TextView>(R.id.actionItemText)
+                textView.text = label
+                if (label == getString(R.string.action_delete) || label == "削除") {
+                    textView.setTextColor(getColor(R.color.danger))
+                }
                 itemView.setOnClickListener {
                     sheet.dismiss()
                     onSelect(index)
@@ -693,13 +969,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCreateDialog(isDirectory: Boolean) {
-        val input = android.widget.EditText(this)
+        val input = makeInputField("", if (isDirectory) "フォルダ名" else "ファイル名")
         MaterialAlertDialogBuilder(this)
             .setTitle(if (isDirectory) getString(R.string.action_new_folder) else getString(R.string.action_new_file))
             .setView(input)
             .setPositiveButton("作成") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isEmpty()) return@setPositiveButton
+                if (!ShellQuote.isValidEntryName(name)) {
+                    Toast.makeText(this, "名前が不正です(/ や . .. は使えません)", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 val newPath = "${currentPath.trimEnd('/')}/$name"
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
@@ -740,7 +1019,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectableEntries(): List<FileEntry> = currentEntries.filter { !it.isParentEntry }
+    /** 全選択・反転の対象は表示中(検索・隠し・MIME絞り込み後)のエントリのみ */
+    private fun selectableEntries(): List<FileEntry> = visibleEntries
 
     private fun selectAll() {
         selectedPaths.clear()
@@ -774,7 +1054,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
         }
-        supportActionBar?.title = if (enabled) "${selectedPaths.size}件" else (intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name))
+        if (enabled) supportActionBar?.title = "${selectedPaths.size}件" else updateTitle()
     }
 
     private fun toggleSelection(entry: FileEntry) {
@@ -786,7 +1066,7 @@ class MainActivity : AppCompatActivity() {
             setSelectionMode(false)
         } else {
             supportActionBar?.title = "${selectedPaths.size}件"
-            adapter.notifyDataSetChanged()
+            adapter.notifyItemChangedForPath(entry.path)
         }
     }
 
@@ -801,7 +1081,8 @@ class MainActivity : AppCompatActivity() {
     private fun copySelectedToClipboard(mode: ClipboardHolder.Mode) {
         val entries = currentEntries.filter { selectedPaths.contains(it.path) }
             .map { ClipboardHolder.Entry(it.path, it.name, it.isDirectory) }
-        ClipboardHolder.set(entries, mode)
+        ClipboardHolder.set(entries, mode, sourceRunAsPackage = runAsPackage)
+        invalidateOptionsMenu()
         setSelectionMode(false)
         clearSearch()
         showClipboardReadySnackbar(entries.size, mode)
@@ -815,35 +1096,109 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showClipboardReadySnackbar(count: Int, mode: ClipboardHolder.Mode) {
         val verb = if (mode == ClipboardHolder.Mode.CUT) "切り取り" else "コピー"
-        com.google.android.material.snackbar.Snackbar
-            .make(binding.fileListView, "$count 件を${verb}しました。貼り付け先のフォルダへ移動してください", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
+        val snackbar = com.google.android.material.snackbar.Snackbar
+            .make(binding.fileListView, "$count 件を${verb}しました。貼り付け先へ移動してください(長押しで取消)", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
             .setAction("貼り付け") { pasteClipboard() }
-            .setActionTextColor(getColor(R.color.chrome_tint))
-            .show()
+            .setActionTextColor(getColor(R.color.inverse_primary))
+        snackbar.anchorView = binding.fabCreate
+        snackbar.show()
+        // Snackbarのアクションは1つだけのため、取消は長押しに割り当てる
+        snackbar.view.setOnLongClickListener {
+            ClipboardHolder.clear()
+            invalidateOptionsMenu()
+            snackbar.dismiss()
+            Toast.makeText(this, "クリップボードを消しました", Toast.LENGTH_SHORT).show()
+            true
+        }
     }
 
     private fun pasteClipboard() {
         if (ClipboardHolder.isEmpty()) return
+        // 貼り付け先と実行文脈は開始時点で固定する(処理中の移動で宛先が変わらない)
         val items = ClipboardHolder.items
         val cutMode = ClipboardHolder.mode == ClipboardHolder.Mode.CUT
+        val destDir = currentPath
+        val destRunAs = runAsPackage
+        val sourceRunAs = ClipboardHolder.sourceRunAsPackage
+        binding.loadingOverlay.visibility = android.view.View.VISIBLE
+        binding.loadingText.text = "貼り付け中: ${items.size}件"
         lifecycleScope.launch(Dispatchers.IO) {
-            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val shell = ShellManager.current()
+            val destFs = PrivilegedFileSystem(shell, destRunAs)
+            val sourceFs = PrivilegedFileSystem(shell, sourceRunAs)
+            val failed = mutableListOf<ClipboardHolder.Entry>()
             var okCount = 0
             for (item in items) {
-                // 貼り付け先に同名のファイル/フォルダが既にある場合、多くのファイル
-                // マネージャー(Amaze等)と同様に無言で上書きするのではなく、
-                // "name (1)"のように自動的にリネームして衝突を避ける。
-                val dest = resolveUniqueDestination(fs, currentPath, item.name)
-                val result = if (cutMode) fs.rename(item.path, dest) else fs.copy(item.path, dest)
-                if (result.isSuccess) okCount++
+                val result = pasteOne(sourceFs, destFs, item, destDir, cutMode, sameContext = sourceRunAs == destRunAs)
+                if (result.isSuccess) okCount++ else failed += item
             }
             withContext(Dispatchers.Main) {
-                Toast.makeText(this@MainActivity, "$okCount / ${items.size} 件を貼り付けました", Toast.LENGTH_SHORT).show()
-                if (cutMode) ClipboardHolder.clear()
+                binding.loadingOverlay.visibility = android.view.View.GONE
+                Toast.makeText(
+                    this@MainActivity,
+                    "$okCount / ${items.size} 件を貼り付けました" +
+                        if (failed.isNotEmpty()) "(失敗 ${failed.size}件はクリップボードに残しました)" else "",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (cutMode) {
+                    // 一部失敗した切り取りは、残りを再試行できるよう保持する
+                    if (failed.isEmpty()) ClipboardHolder.clear()
+                    else ClipboardHolder.retainOnly(failed)
+                }
+                clearSearch()
                 invalidateOptionsMenu()
-                loadDirectory(currentPath)
+                loadDirectory(currentPath, clearSelection = false)
             }
         }
+    }
+
+    private fun pasteOne(
+        sourceFs: PrivilegedFileSystem,
+        destFs: PrivilegedFileSystem,
+        item: ClipboardHolder.Entry,
+        destDir: String,
+        cutMode: Boolean,
+        sameContext: Boolean
+    ): Result<Unit> {
+        // フォルダを自身の子孫へ入れる操作は拒否する
+        if (item.isDirectory && sameContext &&
+            ShellQuote.isSameOrDescendant(item.path, destDir)
+        ) {
+            return Result.failure(IllegalArgumentException("フォルダを自身の中へ貼り付けできません"))
+        }
+        val dest = resolveUniqueDestination(destFs, destDir, item.name)
+        if (sameContext) {
+            return if (cutMode) destFs.rename(item.path, dest) else destFs.copy(item.path, dest)
+        }
+        // 実行文脈が違う場合(通常領域⇔run-as等)はバイト列で転送する
+        val transfer = transferEntry(sourceFs, destFs, item.path, dest, item.isDirectory)
+        if (transfer.isFailure) return transfer
+        return if (cutMode) sourceFs.delete(item.path, recursive = item.isDirectory)
+        else Result.success(Unit)
+    }
+
+    /** 異なる実行文脈間へファイル/フォルダを再帰的に転送する */
+    private fun transferEntry(
+        sourceFs: PrivilegedFileSystem,
+        destFs: PrivilegedFileSystem,
+        srcPath: String,
+        destPath: String,
+        isDirectory: Boolean
+    ): Result<Unit> {
+        if (!isDirectory) {
+            val bytes = sourceFs.readFile(srcPath).getOrElse { return Result.failure(it) }
+            return destFs.writeFile(destPath, bytes)
+        }
+        destFs.mkdir(destPath).getOrElse { return Result.failure(it) }
+        val children = sourceFs.listDirectory(srcPath).getOrElse { return Result.failure(it) }
+        for (child in children) {
+            val result = transferEntry(
+                sourceFs, destFs, child.path,
+                "${destPath.trimEnd('/')}/${child.name}", child.isDirectory
+            )
+            if (result.isFailure) return result
+        }
+        return Result.success(Unit)
     }
 
     /**
@@ -859,11 +1214,11 @@ class MainActivity : AppCompatActivity() {
         val stem = if (hasExt) originalName.substring(0, dotIndex) else originalName
         val ext = if (hasExt) originalName.substring(dotIndex) else ""
         var counter = 1
-        do {
+        while (true) {
             candidate = "$baseDir/$stem ($counter)$ext"
+            if (!fs.exists(candidate)) return candidate
             counter++
-        } while (fs.exists(candidate) && counter < 1000)
-        return candidate
+        }
     }
 
     private fun confirmDeleteSelected() {
@@ -880,7 +1235,8 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@MainActivity, "$okCount / ${targets.size} 件削除しました", Toast.LENGTH_SHORT).show()
                     setSelectionMode(false)
-                    loadDirectory(currentPath)
+                    clearSearch()
+                    loadDirectory(currentPath, clearSelection = false)
                 }
             }
         }
@@ -929,31 +1285,74 @@ class MainActivity : AppCompatActivity() {
                     ArchiveUtil.Format.TAR_XZ -> ".tar.xz"
                     else -> ".zip"
                 }
-                val defaultName = if (targets.size == 1) targets[0].name.substringBeforeLast('.', targets[0].name) else "archive"
-                val input = android.widget.EditText(this).apply { setText("$defaultName$defaultExt") }
+                val defaultName = if (targets.size == 1) {
+                    // フォルダ名のドットで切り詰めない。ファイルは拡張子だけ除く
+                    if (targets[0].isDirectory) targets[0].name
+                    else targets[0].name.substringBeforeLast('.', targets[0].name)
+                        .ifEmpty { targets[0].name }
+                } else {
+                    "archive"
+                }
+                val input = makeInputField("$defaultName$defaultExt", "アーカイブ名")
                 MaterialAlertDialogBuilder(this)
                     .setTitle("ファイル名")
                     .setView(input)
                     .setPositiveButton("圧縮") { _, _ ->
-                        val name = input.text.toString().trim().let { if (it.endsWith(defaultExt)) it else "$it$defaultExt" }
-                        val destPath = "${currentPath.trimEnd('/')}/$name"
-                        ensureNotificationPermission()
-                        ClipboardHolder.archiveTargets = targets
-                        val svcIntent = Intent(this, ArchiveService::class.java).apply {
-                            putExtra(ArchiveService.EXTRA_ACTION, ArchiveService.ACTION_COMPRESS)
-                            putExtra(ArchiveService.EXTRA_RUN_AS_PACKAGE, runAsPackage)
-                            putExtra(ArchiveService.EXTRA_DEST_PATH, destPath)
-                            putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
+                        val rawName = input.text.toString().trim()
+                        val name = rawName.let { if (it.endsWith(defaultExt)) it else "$it$defaultExt" }
+                        if (!ShellQuote.isValidEntryName(name) || name == defaultExt) {
+                            Toast.makeText(this, "アーカイブ名が不正です", Toast.LENGTH_LONG).show()
+                            return@setPositiveButton
                         }
-                        startForegroundServiceCompat(svcIntent)
-                        afterStart()
-                        Toast.makeText(this, "バックグラウンドで圧縮を開始しました", Toast.LENGTH_SHORT).show()
+                        val destPath = "${currentPath.trimEnd('/')}/$name"
+                        confirmOverwriteIfExists(destPath) {
+                            startCompress(targets, destPath, afterStart)
+                        }
                     }
                     .setNegativeButton("キャンセル", null)
                     .show()
             }
             .setNegativeButton("キャンセル", null)
             .show()
+    }
+
+    private fun startCompress(
+        targets: List<FileEntry>,
+        destPath: String,
+        afterStart: () -> Unit
+    ) {
+        ensureNotificationPermission()
+        ClipboardHolder.archiveTargets = targets
+        val svcIntent = Intent(this, ArchiveService::class.java).apply {
+            putExtra(ArchiveService.EXTRA_ACTION, ArchiveService.ACTION_COMPRESS)
+            putExtra(ArchiveService.EXTRA_RUN_AS_PACKAGE, runAsPackage)
+            putExtra(ArchiveService.EXTRA_DEST_PATH, destPath)
+            putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
+        }
+        startForegroundServiceCompat(svcIntent)
+        afterStart()
+        clearSearch()
+        Toast.makeText(this, "バックグラウンドで圧縮を開始しました", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 出力先が既にあれば上書き確認を挟む */
+    private fun confirmOverwriteIfExists(path: String, onProceed: () -> Unit) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val exists = fs.exists(path)
+            withContext(Dispatchers.Main) {
+                if (!exists) {
+                    onProceed()
+                } else {
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("上書き確認")
+                        .setMessage("${path.substringAfterLast('/')} は既に存在します。上書きしますか?")
+                        .setPositiveButton("上書き") { _, _ -> onProceed() }
+                        .setNegativeButton("キャンセル", null)
+                        .show()
+                }
+            }
+        }
     }
 
     /**
@@ -967,7 +1366,27 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "未対応の書庫形式です", Toast.LENGTH_SHORT).show()
             return
         }
-        val destDir = "${currentPath.trimEnd('/')}/${entry.name.substringBefore(".")}"
+        val baseName = archiveBaseName(entry.name)
+        val destDir = "${currentPath.trimEnd('/')}/$baseName"
+        confirmOverwriteIfExists(destDir) {
+            startExtract(entry, destDir)
+        }
+    }
+
+    /** foo.bar.zip -> foo.bar、archive.tar.gz -> archive、.foo.zip -> .foo */
+    private fun archiveBaseName(fileName: String): String {
+        val lower = fileName.lowercase()
+        val knownSuffixes = listOf(".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz")
+        for (suffix in knownSuffixes) {
+            if (lower.endsWith(suffix)) {
+                return fileName.dropLast(suffix.length).ifEmpty { "extracted" }
+            }
+        }
+        val dot = fileName.lastIndexOf('.')
+        return if (dot > 0) fileName.substring(0, dot) else fileName.ifEmpty { "extracted" }
+    }
+
+    private fun startExtract(entry: FileEntry, destDir: String) {
         ensureNotificationPermission()
         val svcIntent = Intent(this, ArchiveService::class.java).apply {
             putExtra(ArchiveService.EXTRA_ACTION, ArchiveService.ACTION_EXTRACT)
@@ -977,6 +1396,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(ArchiveService.EXTRA_REFRESH_PATH, currentPath)
         }
         startForegroundServiceCompat(svcIntent)
+        clearSearch()
         Toast.makeText(this, "バックグラウンドで展開を開始しました", Toast.LENGTH_SHORT).show()
     }
 
@@ -988,7 +1408,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun onEntryClicked(entry: FileEntry) {
         if (entry.isParentEntry) {
-            // 矢印ボタン(navigateUp)と挙動を統一: 選択中なら解除した上でそのまま移動する
             if (selectionMode) setSelectionMode(false)
             loadDirectory(entry.path)
             return
@@ -997,11 +1416,32 @@ class MainActivity : AppCompatActivity() {
             loadDirectory(entry.path)
             return
         }
-        if (isPickMode) { pickedPath(entry); return }
-        // 以前は拡張子から自動判定してテキストエディタ/外部アプリを問答無用で開いていたが、
-        // 判定が外れると意図しないアプリが開いてしまい違和感があるため、
-        // 常に「開き方」を確認するメニュー(旧・長押しメニューの一項目)を出すようにした。
-        // 詳細な操作(削除・リネーム・圧縮・展開・パーミッション変更)は引き続き長押しに割り当てる。
+        if (entry.isSymlink) {
+            // リンク先がディレクトリなら移動し、そうでなければ通常のファイルとして扱う
+            lifecycleScope.launch(Dispatchers.IO) {
+                val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+                val isDir = fs.isDirectory(entry.path)
+                withContext(Dispatchers.Main) {
+                    if (isDir) {
+                        loadDirectory(entry.path)
+                    } else if (isPickMode) {
+                        if (allowMultiplePick) toggleSelection(entry) else pickedPath(entry)
+                    } else if (!isCreateDocumentMode) {
+                        showOpenWithChooser(entry)
+                    }
+                }
+            }
+            return
+        }
+        if (entry.isSpecialFile) {
+            Toast.makeText(this, "特殊ファイル(デバイス/FIFO/ソケット)は開けません", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isPickMode) {
+            if (allowMultiplePick) toggleSelection(entry) else pickedPath(entry)
+            return
+        }
+        if (isCreateDocumentMode) return
         showOpenWithChooser(entry)
     }
 
@@ -1077,6 +1517,48 @@ class MainActivity : AppCompatActivity() {
      * 直接アクセスできないため、一旦アプリのキャッシュへコピーしてから共有する
      * (「外部アプリで開く」と同じ仕組みを再利用)。
      */
+    /** 複数選択ピッカーの確定。選択した全ファイルをキャッシュ経由で返す */
+    private fun confirmMultiplePick() {
+        val targets = currentEntries.filter { selectedPaths.contains(it.path) && !it.isDirectory }
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "ファイルを選択してください", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val uris = mutableListOf<android.net.Uri>()
+            var failure: String? = null
+            for (entry in targets) {
+                val size = fs.fileSize(entry.path).getOrNull()
+                if (size != null && size > MAX_EXTERNAL_OPEN_BYTES) {
+                    failure = "${entry.name} が大きすぎます"
+                    break
+                }
+                val bytes = fs.readFile(entry.path).getOrElse {
+                    failure = "${entry.name}: ${it.message}"
+                    null
+                } ?: break
+                val cacheFile = ExternalOpener.cacheFile(this@MainActivity, bytes, entry.name)
+                uris += ExternalOpener.uriForCacheFile(this@MainActivity, cacheFile)
+            }
+            withContext(Dispatchers.Main) {
+                if (failure != null || uris.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "選択に失敗しました: $failure", Toast.LENGTH_LONG).show()
+                    return@withContext
+                }
+                val clip = android.content.ClipData.newRawUri("", uris.first())
+                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+                val resultIntent = Intent().apply {
+                    data = uris.first()
+                    clipData = clip
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                setResult(RESULT_OK, resultIntent)
+                finish()
+            }
+        }
+    }
+
     private fun pickedPath(entry: FileEntry) {
         lifecycleScope.launch(Dispatchers.IO) {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
@@ -1094,6 +1576,7 @@ class MainActivity : AppCompatActivity() {
                         val resultIntent = Intent().apply {
                             data = uri
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            clipData = android.content.ClipData.newRawUri("", uri)
                         }
                         setResult(RESULT_OK, resultIntent)
                         finish()
@@ -1117,43 +1600,78 @@ class MainActivity : AppCompatActivity() {
      */
     private fun createDocumentAndReturn() {
         val suggested = intent.getStringExtra(Intent.EXTRA_TITLE) ?: "new_file.txt"
-        val input = android.widget.EditText(this).apply { setText(suggested) }
+        val input = makeInputField(suggested, "ファイル名")
         MaterialAlertDialogBuilder(this)
             .setTitle("保存するファイル名")
             .setView(input)
             .setPositiveButton("保存") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isEmpty()) return@setPositiveButton
+                if (!ShellQuote.isValidEntryName(name)) {
+                    Toast.makeText(this, "ファイル名が不正です(/ や . .. は使えません)", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 val targetPath = "${currentPath.trimEnd('/')}/$name"
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-                    val result = fs.writeFile(targetPath, ByteArray(0))
+                    val exists = fs.exists(targetPath)
                     withContext(Dispatchers.Main) {
-                        result.onSuccess {
-                            try {
-                                val file = java.io.File(targetPath)
-                                val uri = ExternalOpener.uriForCacheFile(this@MainActivity, file)
-                                val resultIntent = Intent().apply {
-                                    data = uri
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        if (exists) {
+                            // 既存ファイルを無言で空にしない
+                            MaterialAlertDialogBuilder(this@MainActivity)
+                                .setTitle("上書き確認")
+                                .setMessage("$name は既に存在します。上書きしますか?")
+                                .setPositiveButton("上書き") { _, _ ->
+                                    finishCreateDocument(targetPath, truncate = true)
                                 }
-                                setResult(RESULT_OK, resultIntent)
-                                finish()
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "この場所には保存できません(特権専用領域の可能性があります): ${e.message}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }.onFailure {
-                            Toast.makeText(this@MainActivity, "保存に失敗しました: ${it.message}", Toast.LENGTH_LONG).show()
+                                .setNegativeButton("キャンセル", null)
+                                .show()
+                        } else {
+                            finishCreateDocument(targetPath, truncate = false)
                         }
                     }
                 }
             }
             .setNegativeButton("キャンセル", null)
             .show()
+    }
+
+    private fun finishCreateDocument(targetPath: String, truncate: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            // 新規の場合は空ファイルを作るだけ。既存の上書き確認済みの場合のみ切り詰める。
+            // URI発行に失敗したら、作った空ファイルは残さない
+            val created = if (truncate) {
+                fs.writeFile(targetPath, ByteArray(0))
+            } else {
+                fs.createEmptyFile(targetPath)
+            }
+            withContext(Dispatchers.Main) {
+                created.onSuccess {
+                    try {
+                        val file = java.io.File(targetPath)
+                        val uri = ExternalOpener.uriForCacheFile(this@MainActivity, file)
+                        val resultIntent = Intent().apply {
+                            data = uri
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            clipData = android.content.ClipData.newRawUri("", uri)
+                        }
+                        setResult(RESULT_OK, resultIntent)
+                        finish()
+                    } catch (e: Exception) {
+                        if (!truncate) {
+                            lifecycleScope.launch(Dispatchers.IO) { fs.delete(targetPath) }
+                        }
+                        Toast.makeText(
+                            this@MainActivity,
+                            "この場所には保存できません(特権専用領域の可能性があります): ${e.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "保存に失敗しました: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun showFileTooLargeDialog(name: String, size: Long) {
@@ -1182,15 +1700,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkPendingEditWriteBack() {
         val pending = pendingEdit ?: return
+        if (pendingEditDialogShowing) return
         if (!pending.cacheFile.exists()) { pendingEdit = null; return }
         val currentMtime = pending.cacheFile.lastModified()
-        if (currentMtime == pending.originalMtime) { pendingEdit = null; return }
+        // 未変更のまま戻ってきても保留は保持する(外部アプリで編集中の可能性がある)
+        if (currentMtime == pending.originalMtime) return
+        pendingEditDialogShowing = true
 
         MaterialAlertDialogBuilder(this)
             .setTitle("変更を書き戻しますか?")
             .setMessage("外部アプリでの編集を検出しました。\n${pending.originalPath}\nへ書き戻しますか?")
             .setCancelable(false)
             .setPositiveButton("書き戻す") { _, _ ->
+                pendingEditDialogShowing = false
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), pending.runAsPackage)
                     val bytes = pending.cacheFile.readBytes()
@@ -1199,11 +1721,14 @@ class MainActivity : AppCompatActivity() {
                         result.onSuccess { Toast.makeText(this@MainActivity, "書き戻しました", Toast.LENGTH_SHORT).show() }
                             .onFailure { Toast.makeText(this@MainActivity, "書き戻し失敗: ${it.message}", Toast.LENGTH_LONG).show() }
                         pendingEdit = null
-                        loadDirectory(currentPath)
+                        loadDirectory(currentPath, clearSelection = false)
                     }
                 }
             }
-            .setNegativeButton("破棄") { _, _ -> pendingEdit = null }
+            .setNegativeButton("破棄") { _, _ ->
+                pendingEditDialogShowing = false
+                pendingEdit = null
+            }
             .show()
     }
 
@@ -1211,6 +1736,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun onEntryLongClicked(entry: FileEntry): Boolean {
         if (entry.isParentEntry) return false
+        // ピッカー経由では削除・リネーム等の破壊的操作を出さない
+        if (isPickMode || isCreateDocumentMode) return true
         if (selectionMode) { toggleSelection(entry); return true }
         // 「開き方」はタップ側のメニューに一本化したため、長押しメニューは
         // 削除・リネーム・圧縮・展開・パーミッション変更・コピー/切り取りといった、
@@ -1239,7 +1766,11 @@ class MainActivity : AppCompatActivity() {
 
     /** 単一ファイル/フォルダを直接クリップボードへコピー/切り取りする(長押しメニューから) */
     private fun copySingleToClipboard(entry: FileEntry, mode: ClipboardHolder.Mode) {
-        ClipboardHolder.set(listOf(ClipboardHolder.Entry(entry.path, entry.name, entry.isDirectory)), mode)
+        ClipboardHolder.set(
+            listOf(ClipboardHolder.Entry(entry.path, entry.name, entry.isDirectory)),
+            mode,
+            sourceRunAsPackage = runAsPackage
+        )
         invalidateOptionsMenu()
         showClipboardReadySnackbar(1, mode)
     }
@@ -1337,8 +1868,10 @@ class MainActivity : AppCompatActivity() {
                 val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
                 val result = fs.delete(entry.path, recursive = entry.isDirectory)
                 withContext(Dispatchers.Main) {
-                    result.onSuccess { loadDirectory(currentPath) }
-                        .onFailure { Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_LONG).show() }
+                    result.onSuccess {
+                        clearSearch()
+                        loadDirectory(currentPath, clearSelection = false)
+                    }.onFailure { Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_LONG).show() }
                 }
             }
         }
@@ -1352,24 +1885,67 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renameEntry(entry: FileEntry) {
-        val input = android.widget.EditText(this).apply { setText(entry.name) }
+        val input = makeInputField(entry.name, "新しい名前")
         MaterialAlertDialogBuilder(this)
             .setTitle("リネーム")
             .setView(input)
             .setPositiveButton("OK") { _, _ ->
-                val newName = input.text.toString()
-                val newPath = entry.path.substringBeforeLast('/') + "/" + newName
+                val newName = input.text.toString().trim()
+                if (!ShellQuote.isValidEntryName(newName)) {
+                    Toast.makeText(this, "名前が不正です(/ や . .. は使えません)", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (newName == entry.name) return@setPositiveButton
+                val parent = entry.path.substringBeforeLast('/', "")
+                val newPath = if (parent.isEmpty()) "/$newName" else "$parent/$newName"
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-                    val result = fs.rename(entry.path, newPath)
+                    val destExists = fs.exists(newPath)
+                    val destIsDir = destExists && fs.isDirectory(newPath)
                     withContext(Dispatchers.Main) {
-                        result.onSuccess { loadDirectory(currentPath) }
-                            .onFailure { Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_LONG).show() }
+                        when {
+                            destIsDir -> Toast.makeText(
+                                this@MainActivity,
+                                "同名のフォルダが既に存在します",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            destExists -> MaterialAlertDialogBuilder(this@MainActivity)
+                                .setTitle("上書き確認")
+                                .setMessage("$newName は既に存在します。上書きしますか?")
+                                .setPositiveButton("上書き") { _, _ ->
+                                    performRename(entry, newPath, overwrite = true)
+                                }
+                                .setNegativeButton("キャンセル", null)
+                                .show()
+                            else -> performRename(entry, newPath, overwrite = false)
+                        }
                     }
                 }
             }
             .setNegativeButton("キャンセル", null)
             .show()
+    }
+
+    private fun performRename(entry: FileEntry, newPath: String, overwrite: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
+            val result = if (overwrite) {
+                fs.delete(newPath).fold(
+                    onSuccess = { fs.rename(entry.path, newPath) },
+                    onFailure = { Result.failure(it) }
+                )
+            } else {
+                fs.rename(entry.path, newPath)
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess {
+                    clearSearch()
+                    loadDirectory(currentPath, clearSelection = false)
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     /**
@@ -1390,7 +1966,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (selectionMode) { setSelectionMode(false); return }
-        if (currentPath.trimEnd('/') == rootPath.trimEnd('/')) {
+        if (parentDirectoryPath() == null) {
             // ルートより上には行かない(runAsPackageブラウズ時は呼び出し元のアプリ一覧へ戻る)
             super.onBackPressed()
             return
@@ -1400,10 +1976,19 @@ class MainActivity : AppCompatActivity() {
 
     /** 現在地の1つ上のディレクトリパスを求める(ルート未満には行かない)。ルートなら null */
     private fun parentDirectoryPath(): String? {
-        if (currentPath.trimEnd('/') == rootPath.trimEnd('/')) return null
-        val parent = currentPath.substringBeforeLast('/', "").ifEmpty { "/" }
-        val rootTrimmed = rootPath.trimEnd('/')
-        return if (parent == "/" || parent.length >= rootTrimmed.length) parent else rootPath
+        val current = ShellQuote.normalizePath(currentPath)
+        val root = ShellQuote.normalizePath(rootPath)
+        if (current == root) return null
+        if (current == "/") return null
+        val parent = current.substringBeforeLast('/', "").ifEmpty { "/" }
+        // セッションルート配下ではルートより上へ行かない。
+        // ルート外へ出ている場合は実パスの親を辿る
+        val underRoot = root == "/" || current.startsWith("$root/")
+        return if (underRoot && root != "/" && !ShellQuote.isSameOrDescendant(root, parent)) {
+            root
+        } else {
+            parent
+        }
     }
 
     /**
@@ -1440,6 +2025,15 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_RUN_AS_PACKAGE = "extra_run_as_package"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_START_PATH = "extra_start_path"
+
+        private const val STATE_CURRENT_PATH = "state_current_path"
+        private const val STATE_SEARCH_QUERY = "state_search_query"
+        private const val STATE_SELECTION_MODE = "state_selection_mode"
+        private const val STATE_SELECTED_PATHS = "state_selected_paths"
+        private const val STATE_PENDING_CACHE = "state_pending_cache"
+        private const val STATE_PENDING_ORIGINAL = "state_pending_original"
+        private const val STATE_PENDING_RUN_AS = "state_pending_run_as"
+        private const val STATE_PENDING_MTIME = "state_pending_mtime"
 
         // ナビゲーションドロワーのメニューID(動的に組み立てるため、
         // menu XMLではなくここで採番する)

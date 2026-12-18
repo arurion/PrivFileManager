@@ -94,17 +94,28 @@ object FileTypeDetector {
         return suspicious.toDouble() / bytes.size > 0.10
     }
 
-    /** 先頭バイトを検査し、テキストとして安全に開けるかを総合判定する */
+    /**
+     * 先頭バイトを検査し、テキストとして安全に開けるかを総合判定する。
+     * 既知のテキスト拡張子でも、中身がバイナリなら破損保存を防ぐため開かない。
+     * UTF-16(BOM付き)はエディタ側で文字コードを保持して開けるため許可する。
+     */
     fun shouldOpenAsText(fileName: String, headBytes: ByteArray): Boolean {
+        if (isUtf16WithBom(headBytes)) return kindByExtension(fileName) != Kind.BINARY
         return when (kindByExtension(fileName)) {
-            Kind.TEXT -> true
+            Kind.TEXT -> !looksLikeBinary(headBytes)
             Kind.BINARY -> false
             Kind.UNKNOWN -> !looksLikeBinary(headBytes)
         }
     }
 
+    fun isUtf16WithBom(bytes: ByteArray): Boolean =
+        bytes.size >= 2 &&
+            ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) ||
+                (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+
     /** 古典的な hexdump -C 風の整形 (16byte/行、アドレス + hex + ASCII) */
     fun hexDump(bytes: ByteArray, bytesPerLine: Int = 16, baseOffset: Long = 0L): String {
+        require(bytesPerLine > 0) { "bytesPerLine must be positive" }
         val sb = StringBuilder()
         var offset = 0
         while (offset < bytes.size) {

@@ -25,21 +25,28 @@ object ExternalOpener {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 
-    /** バイト列をアプリキャッシュへ書き出し、そのFileオブジェクトを返す(書き戻し検知用にmtimeを見るため) */
+    /**
+     * バイト列をアプリキャッシュへ書き出し、そのFileオブジェクトを返す(書き戻し検知用にmtimeを見るため)。
+     * 開くたびに一意なサブディレクトリを作るため、編集中の前ファイルや
+     * 呼び出し元が読んでいるキャッシュを消すことがない。24時間より古い
+     * キャッシュだけを掃除する。ファイル名のパス区切りは除去する。
+     */
     fun cacheFile(context: Context, bytes: ByteArray, fileName: String): File {
-        val dir = File(context.cacheDir, "open_with").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, fileName)
+        val base = File(context.cacheDir, "open_with").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        base.listFiles()?.forEach { child ->
+            if (child.lastModified() < cutoff) child.deleteRecursively()
+        }
+        val safeName = fileName.replace('/', '_').replace('\u0000', '_')
+            .ifBlank { "file" }
+        val dir = File(base, System.currentTimeMillis().toString()).apply { mkdirs() }
+        val target = File(dir, safeName)
         target.writeBytes(bytes)
         return target
     }
 
     fun uriForCacheFile(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-
-    /** バイト列をアプリキャッシュへ書き出し、外部アプリと共有可能なcontent:// URIを返す */
-    fun cacheAndGetUri(context: Context, bytes: ByteArray, fileName: String): Uri =
-        uriForCacheFile(context, cacheFile(context, bytes, fileName))
 
     /**
      * システムの「開くアプリを選択」チューザーへ渡すIntentを組み立てる。
@@ -51,6 +58,8 @@ object ExternalOpener {
             setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            // チューザー経由でもURI権限が確実に渡るようClipDataにも載せる
+            clipData = android.content.ClipData.newRawUri("", uri)
         }
         return Intent.createChooser(viewIntent, title)
     }
