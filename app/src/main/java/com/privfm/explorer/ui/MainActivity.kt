@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)
+        binding.drawerLayout.setScrimColor(getColor(R.color.scrim))
         setSupportActionBar(binding.toolbar)
         // ツールバー左上のアイコンは、Amaze/Material Files/AOSP DocumentsUIと同様に
         // 常時「クイックアクセスを開くハンバーガー」の役割に統一する。
@@ -289,25 +290,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAllFilesAccessDialog() {
-        if (true) {
-            if (true) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("ファイルアクセス許可が必要です")
-                    .setMessage("Shizuku/Rootを使わない場合、全ファイルアクセスの許可が必要です。設定画面を開きますか?")
-                    .setPositiveButton("設定を開く") { _, _ ->
-                        val i = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                            data = android.net.Uri.parse("package:$packageName")
-                        }
-                        try {
-                            startActivity(i)
-                        } catch (e: Exception) {
-                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        }
-                    }
-                    .setNegativeButton("後で", null)
-                    .show()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("ファイルアクセス許可が必要です")
+            .setMessage("Shizuku/Rootを使わない場合、全ファイルアクセスの許可が必要です。設定画面を開きますか?")
+            .setPositiveButton("設定を開く") { _, _ ->
+                val i = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                }
+                try {
+                    startActivity(i)
+                } catch (e: Exception) {
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
             }
-        }
+            .setNegativeButton("後で", null)
+            .show()
     }
 
     private fun ensureNotificationPermission() {
@@ -490,6 +487,7 @@ class MainActivity : AppCompatActivity() {
                     currentEntries = entries
                     renderBreadcrumb(path)
                     updateTitle()
+                    updateDrawerChecked()
                     applyFilterAndSort()
                     refreshStatusBar()
                 }.onFailure {
@@ -665,6 +663,19 @@ class MainActivity : AppCompatActivity() {
 
     private val navPlacePaths = mutableMapOf<Int, String>()
     private val navBookmarkPaths = mutableMapOf<Int, String>()
+
+    /** 移動後にドロワーの現在地チェックを追随させる */
+    private fun updateDrawerChecked() {
+        fun walk(menu: android.view.Menu) {
+            for (i in 0 until menu.size()) {
+                val item = menu.getItem(i)
+                item.subMenu?.let { walk(it) }
+                val path = navPlacePaths[item.itemId] ?: navBookmarkPaths[item.itemId]
+                if (path != null) item.isChecked = currentPath == path
+            }
+        }
+        walk(binding.navigationView.menu)
+    }
 
     private fun rebuildNavigationDrawerMenu() {
         val menu = binding.navigationView.menu
@@ -899,7 +910,7 @@ class MainActivity : AppCompatActivity() {
                 if (chkSetuid.isChecked) special = special or 0b100
                 if (chkSetgid.isChecked) special = special or 0b010
                 if (chkSticky.isChecked) special = special or 0b001
-                val octal = if (special != 0) String.format("%d%03o", special, mode)
+                val octal = if (special != 0) String.format(java.util.Locale.ROOT, "%d%03o", special, mode)
                 else String.format("%03o", mode)
                 lifecycleScope.launch(Dispatchers.IO) {
                     val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
@@ -1027,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
         selectedPaths.addAll(selectableEntries().map { it.path })
         if (selectedPaths.isEmpty()) { setSelectionMode(false); return }
         supportActionBar?.title = "${selectedPaths.size}件"
-        adapter.notifyDataSetChanged()
+        adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
     private fun invertSelection() {
@@ -1037,14 +1048,14 @@ class MainActivity : AppCompatActivity() {
         selectedPaths.addAll(inverted)
         if (selectedPaths.isEmpty()) { setSelectionMode(false); return }
         supportActionBar?.title = "${selectedPaths.size}件"
-        adapter.notifyDataSetChanged()
+        adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
     private fun setSelectionMode(enabled: Boolean) {
         selectionMode = enabled
         if (!enabled) selectedPaths.clear()
         invalidateOptionsMenu()
-        adapter.notifyDataSetChanged()
+        adapter.notifyItemRangeChanged(0, adapter.itemCount)
         // 以前は "5件選択中" のような長い文言をタイトルに詰め込んでいたため、
         // 戻る矢印やメニューアイコンと合わせて表示スペースが狭く文字が潰れていた。
         // 選択モードであること自体はナビゲーションアイコンを「閉じる(×)」に
@@ -1695,7 +1706,7 @@ class MainActivity : AppCompatActivity() {
         var value = bytes.toDouble()
         var i = -1
         while (value >= 1024 && i < units.size - 1) { value /= 1024; i++ }
-        return if (i < 0) "${bytes}B" else String.format("%.1f%s", value, units[i])
+        return if (i < 0) "${bytes}B" else String.format(java.util.Locale.ROOT, "%.1f%s", value, units[i])
     }
 
     private fun checkPendingEditWriteBack() {

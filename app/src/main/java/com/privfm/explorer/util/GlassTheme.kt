@@ -16,6 +16,14 @@ import com.privfm.explorer.R
 object GlassTheme {
 
     fun apply(activity: Activity) {
+        // ナビゲーションバーのアイコン明暗はAPI 27未満でテーマ属性が使えないため
+        // ここで設定する(ライトでは濃色アイコン、ダークでは明色アイコン)
+        val night = (activity.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        androidx.core.view.WindowCompat.getInsetsController(
+            activity.window, activity.window.decorView
+        ).isAppearanceLightNavigationBars = !night
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         applyTo(root, AppPreferences.glassEffect)
     }

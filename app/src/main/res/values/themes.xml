@@ -8,7 +8,6 @@
     -->
     <style name="Theme.PrivFileManager" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:statusBarColor">@color/glass_standard_opaque</item>
         <item name="android:navigationBarColor">@color/bg_base</item>
         <item name="android:windowBackground">@drawable/bg_environment</item>
@@ -26,9 +25,9 @@
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
         <item name="colorOutline">@color/color_outline</item>
         <item name="colorError">@color/danger</item>
-        <item name="colorInverseSurface">@color/inverse_surface</item>
-        <item name="colorInverseOnSurface">@color/inverse_on_surface</item>
-        <item name="colorInversePrimary">@color/inverse_primary</item>
+        <item name="colorSurfaceInverse">@color/inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/inverse_primary</item>
         <item name="colorControlHighlight">@color/state_pressed</item>
         <item name="elevationOverlayEnabled">false</item>
         <!-- 角丸はサイズに比例させず固定値(小4dp/中6dp/大8dp) -->
