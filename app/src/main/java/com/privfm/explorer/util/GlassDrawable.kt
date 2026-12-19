@@ -36,7 +36,7 @@ import androidx.annotation.RequiresApi
  * ヘッダー(CHROME)はスクロール中の毎フレーム屈折を諦め、環境光の上に
  * 純ティントと縦光沢・縁の断面だけを置く。
  *
- * - API 33以降: AGSL。背後像を9タップぼかし + saturate(1.35)し、
+ * - API 33以降: AGSL。背後像を21タップの二項ガウス近似でぼかし + saturate(1.35)し、
  *   縁ベベル(12dp)内だけスネルの法則(IOR 1.52)で屈折させる。
  *   色収差は3バンド、フレネルとBeer-Lambert吸収は弱く添える。
  *   中央部は歪ませない。屈折の考え方はGemini作HTMLプロトタイプ
@@ -243,7 +243,8 @@ class GlassDrawable(
     }
 
     /**
-     * API 31〜32: 背後像をRenderNodeへ描き、ぼかし+彩度+一様オフセット
+     * API 31〜32: 背後像をRenderNodeへ描き、ぼかし(Skiaのガウスで、
+     * 5.5.18の二項カーネルと同系)+彩度+一様オフセット
      * (屈折の代替)を掛けてからティントと縦光沢を重ねる。
      */
     @RequiresApi(31)
@@ -468,7 +469,7 @@ class GlassDrawable(
         const val BACKDROP_SCALE = 0.5f
 
         /**
-         * 背後像がある面: 9タップぼかし + saturate(1.35) + 縁ベベル屈折。
+         * 背後像がある面: 21タップ二項ガウスぼかし + saturate(1.35) + 縁ベベル屈折。
          * 背後像が無い枠: 純ティント + 縦光沢。斜め反射帯は描かない。
          */
         private const val AGSL = """
@@ -509,17 +510,41 @@ class GlassDrawable(
                 return clamp(circ * 0.72 + smoothSlope * 0.28, 0.0, 3.6);
             }
 
+            // ぼかしカーネル(5.5.18): 1次元二項係数[1,4,6,4,1]の
+            // 外積(ガウス近似)から重みの小さい四隅を落とした21タップ。
+            // 旧9タップは中心0.20+半径blurの円周8点各0.10という輪状で、
+            // 明るい要素の輪郭が8方向へ複製されて二重輪郭・円盤状の
+            // 滲み(遠くの電灯のような見え方)になっていた。中心へ重みを
+            // 寄せ、距離とともに単調に減らすことで単一の柔らかい縁にする。
+            // 刻みd=0.62*blurで旧カーネルとRMS半径(sigma)をほぼ揃え、
+            // ぼかし量の感覚は変えない。平均はsRGB値のまま行い、リニア化
+            // (Gem.txtのcol*col)で明点のエネルギーを保存して滲みを
+            // 強めることはしない
             float3 sampleBlurred(float2 c, float blur) {
-                float3 bg = float3(0.0);
-                bg += backdrop.eval(c).rgb * 0.20;
-                bg += backdrop.eval(c + float2(blur, 0.0)).rgb * 0.10;
-                bg += backdrop.eval(c - float2(blur, 0.0)).rgb * 0.10;
-                bg += backdrop.eval(c + float2(0.0, blur)).rgb * 0.10;
-                bg += backdrop.eval(c - float2(0.0, blur)).rgb * 0.10;
-                bg += backdrop.eval(c + float2(blur, blur) * 0.7071).rgb * 0.10;
-                bg += backdrop.eval(c + float2(-blur, blur) * 0.7071).rgb * 0.10;
-                bg += backdrop.eval(c + float2(blur, -blur) * 0.7071).rgb * 0.10;
-                bg += backdrop.eval(c - float2(blur, blur) * 0.7071).rgb * 0.10;
+                if (blur < 0.01) return backdrop.eval(c).rgb;
+                float d = blur * 0.62;
+                float3 bg = backdrop.eval(c).rgb * 0.142857;
+                bg += backdrop.eval(c + float2(d, 0.0)).rgb * 0.095238;
+                bg += backdrop.eval(c - float2(d, 0.0)).rgb * 0.095238;
+                bg += backdrop.eval(c + float2(0.0, d)).rgb * 0.095238;
+                bg += backdrop.eval(c - float2(0.0, d)).rgb * 0.095238;
+                bg += backdrop.eval(c + float2(d, d)).rgb * 0.063492;
+                bg += backdrop.eval(c + float2(-d, d)).rgb * 0.063492;
+                bg += backdrop.eval(c + float2(d, -d)).rgb * 0.063492;
+                bg += backdrop.eval(c - float2(d, d)).rgb * 0.063492;
+                float e = d * 2.0;
+                bg += backdrop.eval(c + float2(e, 0.0)).rgb * 0.023810;
+                bg += backdrop.eval(c - float2(e, 0.0)).rgb * 0.023810;
+                bg += backdrop.eval(c + float2(0.0, e)).rgb * 0.023810;
+                bg += backdrop.eval(c - float2(0.0, e)).rgb * 0.023810;
+                bg += backdrop.eval(c + float2(e, d)).rgb * 0.015873;
+                bg += backdrop.eval(c + float2(e, -d)).rgb * 0.015873;
+                bg += backdrop.eval(c - float2(e, d)).rgb * 0.015873;
+                bg += backdrop.eval(c - float2(e, -d)).rgb * 0.015873;
+                bg += backdrop.eval(c + float2(d, e)).rgb * 0.015873;
+                bg += backdrop.eval(c + float2(-d, e)).rgb * 0.015873;
+                bg += backdrop.eval(c - float2(d, e)).rgb * 0.015873;
+                bg += backdrop.eval(c - float2(-d, e)).rgb * 0.015873;
                 return bg;
             }
 
@@ -561,12 +586,16 @@ class GlassDrawable(
                 float2 refractOffset = r.xy * 14.0 * density * refractScale;
                 float blur = blurDp * density * (1.0 - 0.35 * bevelZone);
 
-                // 色収差(3バンド): 波長で屈折率が違う分だけずらし量を変える
-                float3 bg = float3(
-                    sampleBlurred(coord + refractOffset * (1.0 - chromaSpread), blur).r,
-                    sampleBlurred(coord + refractOffset, blur).g,
-                    sampleBlurred(coord + refractOffset * (1.0 + chromaSpread), blur).b
-                );
+                // 色収差(3バンド): 波長で屈折率が違う分だけずらし量を変える。
+                // ベベル外では屈折ずれが0で3回とも同じ結果になるため、
+                // 中央部は1回だけサンプリングする(5.5.18)
+                float3 bg = sampleBlurred(coord + refractOffset, blur);
+                if (bevelZone > 0.001 && chromaSpread > 0.0001) {
+                    bg.r = sampleBlurred(
+                        coord + refractOffset * (1.0 - chromaSpread), blur).r;
+                    bg.b = sampleBlurred(
+                        coord + refractOffset * (1.0 + chromaSpread), blur).b;
+                }
 
                 // saturate(1.35): 背後像の彩度をブーストしてカラーガラスにする
                 float lum = dot(bg, float3(0.299, 0.587, 0.114));

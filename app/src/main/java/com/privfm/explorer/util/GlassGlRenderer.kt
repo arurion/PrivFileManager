@@ -41,7 +41,10 @@ object GlassGlRenderer {
         params: GlassParams = GlassParams.DEFAULT
     ): Bitmap? {
         if (width <= 0 || height <= 0) return null
-        val scale = minOf(1f, 512f / maxOf(width, height))
+        // 上限512pxだと縦1920pxのドロワーは0.27倍で描いて引き伸ばすため、
+        // 引き伸ばしのぼかしがカーネルの落ち方を潰し、明るい要素が
+        // 円盤状に滲む(5.5.18)。静的な面を1回描くだけなので1024pxまで上げる
+        val scale = minOf(1f, 1024f / maxOf(width, height))
         val w = (width * scale).toInt().coerceAtLeast(1)
         val h = (height * scale).toInt().coerceAtLeast(1)
         var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -270,22 +273,41 @@ object GlassGlRenderer {
             vec2 uv = vec2(bmp.x / backdropSize.x, bmp.y / backdropSize.y);
             return texture2D(backdrop, uv).rgb;
         }
+        // ぼかしカーネル(5.5.18): AGSL版と同じ21タップ二項ガウス近似。
+        // 旧9タップ(中心0.20+円周8点各0.10)は輪状で、明るい要素の
+        // 輪郭が8方向へ複製されて二重輪郭・円盤状の滲みになっていた。
+        // 刻みd=0.62*blurで旧カーネルとRMS半径をほぼ揃える。
+        // 平均はsRGB値のまま行い、リニア化で明点の滲みを強めない
         vec3 sampleBlurred(vec2 c, float blur) {
-            vec3 bg = vec3(0.0);
-            bg += sampleBackdrop(c) * 0.20;
-            bg += sampleBackdrop(c + vec2(blur, 0.0)) * 0.10;
-            bg += sampleBackdrop(c - vec2(blur, 0.0)) * 0.10;
-            bg += sampleBackdrop(c + vec2(0.0, blur)) * 0.10;
-            bg += sampleBackdrop(c - vec2(0.0, blur)) * 0.10;
-            bg += sampleBackdrop(c + vec2(blur, blur) * 0.7071) * 0.10;
-            bg += sampleBackdrop(c + vec2(-blur, blur) * 0.7071) * 0.10;
-            bg += sampleBackdrop(c + vec2(blur, -blur) * 0.7071) * 0.10;
-            bg += sampleBackdrop(c - vec2(blur, blur) * 0.7071) * 0.10;
+            if (blur < 0.01) return sampleBackdrop(c);
+            float d = blur * 0.62;
+            vec3 bg = sampleBackdrop(c) * 0.142857;
+            bg += sampleBackdrop(c + vec2(d, 0.0)) * 0.095238;
+            bg += sampleBackdrop(c - vec2(d, 0.0)) * 0.095238;
+            bg += sampleBackdrop(c + vec2(0.0, d)) * 0.095238;
+            bg += sampleBackdrop(c - vec2(0.0, d)) * 0.095238;
+            bg += sampleBackdrop(c + vec2(d, d)) * 0.063492;
+            bg += sampleBackdrop(c + vec2(-d, d)) * 0.063492;
+            bg += sampleBackdrop(c + vec2(d, -d)) * 0.063492;
+            bg += sampleBackdrop(c - vec2(d, d)) * 0.063492;
+            float e = d * 2.0;
+            bg += sampleBackdrop(c + vec2(e, 0.0)) * 0.023810;
+            bg += sampleBackdrop(c - vec2(e, 0.0)) * 0.023810;
+            bg += sampleBackdrop(c + vec2(0.0, e)) * 0.023810;
+            bg += sampleBackdrop(c - vec2(0.0, e)) * 0.023810;
+            bg += sampleBackdrop(c + vec2(e, d)) * 0.015873;
+            bg += sampleBackdrop(c + vec2(e, -d)) * 0.015873;
+            bg += sampleBackdrop(c - vec2(e, d)) * 0.015873;
+            bg += sampleBackdrop(c - vec2(e, -d)) * 0.015873;
+            bg += sampleBackdrop(c + vec2(d, e)) * 0.015873;
+            bg += sampleBackdrop(c + vec2(-d, e)) * 0.015873;
+            bg += sampleBackdrop(c - vec2(d, e)) * 0.015873;
+            bg += sampleBackdrop(c - vec2(-d, e)) * 0.015873;
             return bg;
         }
         void main() {
             vec2 coord = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-            // 面の実寸座標へ戻す(オフスクリーンは最大512pxへ縮小済み)
+            // 面の実寸座標へ戻す(オフスクリーンは最大1024pxへ縮小済み)
             vec2 surfaceCoord = coord / size * surfaceSize;
             vec2 uv = coord / size;
             float d = roundedBox(coord - size * 0.5, size * 0.5, radius);
@@ -323,12 +345,15 @@ object GlassGlRenderer {
             vec2 refractOffset = r.xy * 14.0 * density * toSurface * refractScale;
             float blur = blurDp * density * toSurface * (1.0 - 0.35 * bevelZone);
 
-            // 色収差(3バンド)
-            vec3 bg = vec3(
-                sampleBlurred(surfaceCoord + refractOffset * (1.0 - chromaSpread), blur).r,
-                sampleBlurred(surfaceCoord + refractOffset, blur).g,
-                sampleBlurred(surfaceCoord + refractOffset * (1.0 + chromaSpread), blur).b
-            );
+            // 色収差(3バンド)。ベベル外では屈折ずれが0で3回とも
+            // 同じ結果になるため、中央部は1回だけにする(5.5.18)
+            vec3 bg = sampleBlurred(surfaceCoord + refractOffset, blur);
+            if (bevelZone > 0.001 && chromaSpread > 0.0001) {
+                bg.r = sampleBlurred(
+                    surfaceCoord + refractOffset * (1.0 - chromaSpread), blur).r;
+                bg.b = sampleBlurred(
+                    surfaceCoord + refractOffset * (1.0 + chromaSpread), blur).b;
+            }
 
             float lum = dot(bg, vec3(0.299, 0.587, 0.114));
             bg = clamp(lum + (bg - lum) * saturation, 0.0, 1.0);
