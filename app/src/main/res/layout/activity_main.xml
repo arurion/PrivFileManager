@@ -26,7 +26,7 @@
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:minHeight="48dp"
                 android:background="@android:color/transparent"
                 android:titleTextColor="@color/on_chrome_bar"
@@ -39,18 +39,9 @@
             <!-- Path Bar 36dp: 上へ + パンくず(長押しでパス指定) + 再読み込み -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
-
-                <ImageButton
-                    android:id="@+id/pathUpButton"
-                    android:layout_width="40dp"
-                    android:layout_height="32dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="上のディレクトリへ"
-                    android:src="@drawable/ic_arrow_upward"
-                    app:tint="@color/on_chrome_bar" />
 
                 <HorizontalScrollView
                     android:id="@+id/breadcrumbScroll"
@@ -72,6 +63,19 @@
                         android:paddingHorizontal="4dp" />
                 </HorizontalScrollView>
 
+
+                <!-- メタ情報: 権限モード・並び・件数。副題に詰めずパス行の右端に置く -->
+                <TextView
+                    android:id="@+id/statusBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:paddingStart="8dp"
+                    android:textSize="10sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="@color/on_chrome_bar_variant" />
+
                 <ImageButton
                     android:id="@+id/pathRefreshButton"
                     android:layout_width="40dp"
@@ -83,18 +87,6 @@
             </LinearLayout>
 
             <!-- Sort/Meta Bar 24dp: モード・並び・件数・現在パス -->
-            <TextView
-                android:id="@+id/statusBar"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:visibility="gone"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="16dp"
-                android:textSize="11sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:text="モード: 通常権限" />
 
         </LinearLayout>
 
@@ -184,40 +176,49 @@
             android:id="@+id/bottomBarNormal"
             android:tag="bottom_bar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="60dp"
             android:orientation="horizontal"
             android:background="@color/bottom_bar">
-
-            <com.google.android.material.button.MaterialButton android:id="@+id/bottomUp" style="@style/Widget.PrivFm.BottomAction"
-                android:contentDescription="上へ" app:icon="@drawable/ic_arrow_upward" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomPaste" style="@style/Widget.PrivFm.BottomAction"
+                android:text="貼り付け"
                 android:contentDescription="貼り付け" app:icon="@drawable/ic_paste" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomNew" style="@style/Widget.PrivFm.BottomAction"
+                android:text="新規"
                 android:contentDescription="新規" app:icon="@drawable/ic_add" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomSort" style="@style/Widget.PrivFm.BottomAction"
+                android:text="並び替え"
                 android:contentDescription="並び替え" app:icon="@drawable/ic_sort" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomSelect" style="@style/Widget.PrivFm.BottomAction"
+                android:text="選択"
                 android:contentDescription="選択" app:icon="@drawable/ic_select" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomMenu" style="@style/Widget.PrivFm.BottomAction"
+                android:text="メニュー"
+                android:contentDescription="メニュー" app:icon="@drawable/ic_more_vert" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/bottomBarSelection"
             android:tag="bottom_bar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="60dp"
             android:orientation="horizontal"
             android:visibility="gone"
             android:background="@color/bottom_bar">
 
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomCopy" style="@style/Widget.PrivFm.BottomAction"
+                android:text="コピー"
                 android:contentDescription="コピー" app:icon="@drawable/ic_copy" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomCut" style="@style/Widget.PrivFm.BottomAction"
+                android:text="切り取り"
                 android:contentDescription="切り取り" app:icon="@drawable/ic_cut" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomCompress" style="@style/Widget.PrivFm.BottomAction"
+                android:text="圧縮"
                 android:contentDescription="圧縮" app:icon="@drawable/ic_archive" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomDelete" style="@style/Widget.PrivFm.BottomAction"
+                android:text="削除"
                 android:contentDescription="削除" app:icon="@drawable/ic_delete" />
             <com.google.android.material.button.MaterialButton android:id="@+id/bottomMore" style="@style/Widget.PrivFm.BottomAction"
+                android:text="その他"
                 android:contentDescription="その他" app:icon="@drawable/ic_more_vert" />
         </LinearLayout>
 

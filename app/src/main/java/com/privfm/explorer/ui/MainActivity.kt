@@ -181,11 +181,6 @@ class MainActivity : AppCompatActivity() {
         // 他アプリからGET_CONTENT/PICK/CREATE_DOCUMENTで呼び出された場合は「選択モード」になる。
         // Fossify File Manager等の実装(独自のDocumentsProviderではなく、アプリ自身をこれらの
         // intent-filterで受ける方式)を参考にした。詳細はNOTICE.mdを参照。
-        if (isPickMode) {
-            supportActionBar?.subtitle = "ファイルを選択してください"
-        } else if (isCreateDocumentMode) {
-            supportActionBar?.subtitle = "保存先のフォルダを選んで下さい"
-        }
 
         Shizuku.addRequestPermissionResultListener(shizukuPermListener)
 
@@ -420,7 +415,6 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         } else {
-            supportActionBar?.title = "${selectedPaths.size}件"
             updateSelectionSubtitle()
         }
         return true
@@ -455,7 +449,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_new_file -> { showCreateDialog(isDirectory = false); true }
             R.id.action_paste -> { pasteClipboard(); true }
             R.id.action_selection_mode -> { setSelectionMode(true); true }
-            R.id.action_delete_selected -> { confirmDeleteSelected(); true }
+            R.id.action_select_all -> { selectAll(); true }
             R.id.action_selection_more -> { showSelectionMoreMenu(); true }
             android.R.id.home -> {
                 when {
@@ -486,7 +480,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupPathBar() {
-        binding.pathUpButton.setOnClickListener { navigateUp() }
         binding.pathRefreshButton.setOnClickListener {
             loadDirectory(currentPath, clearSelection = false)
         }
@@ -505,7 +498,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBottomBars() {
-        binding.bottomUp.setOnClickListener { navigateUp() }
+        binding.bottomMenu.setOnClickListener { binding.toolbar.showOverflowMenu() }
         binding.bottomPaste.setOnClickListener { pasteClipboard() }
         binding.bottomNew.setOnClickListener { showCreateChoiceMenu(it) }
         binding.bottomSort.setOnClickListener { showViewSortPanel() }
@@ -540,16 +533,16 @@ class MainActivity : AppCompatActivity() {
     private fun applyBottomBarOrder() {
         val order = when (AppPreferences.bottomBarOrder) {
             com.privfm.explorer.util.BottomBarOrder.STANDARD -> listOf(
-                binding.bottomUp, binding.bottomPaste, binding.bottomNew,
-                binding.bottomSort, binding.bottomSelect
+                binding.bottomPaste, binding.bottomNew, binding.bottomSelect,
+                binding.bottomSort, binding.bottomMenu
             )
             com.privfm.explorer.util.BottomBarOrder.CREATE_FIRST -> listOf(
-                binding.bottomNew, binding.bottomPaste, binding.bottomUp,
-                binding.bottomSort, binding.bottomSelect
+                binding.bottomNew, binding.bottomPaste, binding.bottomSelect,
+                binding.bottomSort, binding.bottomMenu
             )
             com.privfm.explorer.util.BottomBarOrder.SELECT_FIRST -> listOf(
                 binding.bottomSelect, binding.bottomSort, binding.bottomNew,
-                binding.bottomPaste, binding.bottomUp
+                binding.bottomPaste, binding.bottomMenu
             )
         }
         order.forEach { binding.bottomBarNormal.removeView(it) }
@@ -568,7 +561,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatusText(engineLabel: String) {
         val scope = if (runAsPackage != null) " / run-as: $runAsPackage" else ""
-        val sortLabel = "並び: ${sortMode.label}${if (sortAscending) "↑" else "↓"}"
+        val sortLabel = "${sortMode.label}${if (sortAscending) "↑" else "↓"}"
         val hiddenLabel = if (AppPreferences.showHiddenFiles) " / 隠し表示" else ""
         val searchLabel = if (searchQuery.isNotBlank()) {
             " / 検索「$searchQuery」${visibleEntries.size}件"
@@ -577,9 +570,11 @@ class MainActivity : AppCompatActivity() {
         }
         val text = "$engineLabel$scope · $sortLabel · ${visibleEntries.size}件" +
             "$hiddenLabel$searchLabel"
-        binding.statusBar.text = text
-        if (!selectionMode && !isPickMode && !isCreateDocumentMode) {
-            supportActionBar?.subtitle = text
+        // メタ情報はツールバー副題ではなくパス行右端に置く(ヘッダーを薄く保つ)
+        binding.statusBar.text = when {
+            isPickMode -> "ファイルを選択"
+            isCreateDocumentMode -> "保存先を選択"
+            else -> text
         }
         binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
@@ -620,24 +615,22 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    /** 選択中は副題に選択件数と合計サイズ(フォルダは除く)を出す。 */
+    /** 選択中はタイトル1行に件数と合計サイズ(フォルダは除く)を出す。 */
     private fun updateSelectionSubtitle() {
         if (!selectionMode) return
         val selected = currentEntries.filter { selectedPaths.contains(it.path) }
         val total = selected.filter { !it.isDirectory }.sumOf { it.sizeBytes }
-        val dirs = selected.count { it.isDirectory }
         val sizeText = android.text.format.Formatter.formatShortFileSize(this, total)
-        supportActionBar?.subtitle =
-            if (dirs > 0) "選択中 ${selected.size}件 · $sizeText (フォルダ${dirs}件除く)"
-            else "選択中 ${selected.size}件 · $sizeText"
+        supportActionBar?.title = "${selected.size}件 · $sizeText"
+        supportActionBar?.subtitle = null
     }
 
     private fun updateTitle() {
         if (selectionMode) {
-            supportActionBar?.title = "${selectedPaths.size}件"
             updateSelectionSubtitle()
             return
         }
+        supportActionBar?.subtitle = null
         // 固定のアプリ名や現在フォルダ名ではなく、起点切替であることが分かる表示にする。
         // 現在地の詳細は直下の横スクロールパンくずが担う。
         val origin = when {
@@ -1354,7 +1347,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
         }
-        if (enabled) { supportActionBar?.title = "${selectedPaths.size}件"; updateSelectionSubtitle() } else updateTitle()
+        if (enabled) updateSelectionSubtitle() else updateTitle()
         updateBottomBars()
     }
 
@@ -1366,7 +1359,6 @@ class MainActivity : AppCompatActivity() {
             // 選択数が0になったら、選択モード表示だけが空虚に残らないよう自動で解除する
             setSelectionMode(false)
         } else {
-            supportActionBar?.title = "${selectedPaths.size}件"
             updateSelectionSubtitle()
             adapter.notifyItemChangedForPath(entry.path)
         }

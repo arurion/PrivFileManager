@@ -51,7 +51,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         binding.toolbar.navigationIcon =
             androidx.core.content.ContextCompat.getDrawable(paparazzi.context, R.drawable.ic_menu)
         binding.toolbar.title = title
-        binding.toolbar.subtitle = subtitle
+        binding.statusBar.text = subtitle
         binding.toolbar.inflateMenu(if (selection) R.menu.menu_selection else R.menu.menu_main)
         crumbs.forEachIndexed { i, label ->
             val item = ItemBreadcrumbBinding.inflate(
@@ -99,7 +99,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "内部ストレージ ▾",
-                "通常権限 · 並び: 名前↑ · 9件",
+                "通常権限 · 名前↑ · 9件",
                 listOf("内部ストレージ"),
                 sampleEntries()
             )
@@ -109,8 +109,8 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
     @Test fun selection() {
         paparazzi.snapshot(
             screen(
-                "2件",
-                "通常権限 · 並び: 名前↑ · 9件",
+                "2件 · 16 MB",
+                "通常権限 · 名前↑ · 9件",
                 listOf("内部ストレージ"),
                 sampleEntries(),
                 selection = true
@@ -122,7 +122,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "内部ストレージ ▾",
-                "Shizuku · 並び: 更新日時↓ · 9件 / 隠し表示",
+                "Shizuku · 更新日時↓ · 9件 / 隠し表示",
                 listOf(
                     "内部ストレージ", "Android", "data", "com.example.verylongpackagename",
                     "files", "documents", "2026", "12", "backup"
@@ -136,7 +136,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "Download ▾",
-                "通常権限 · 並び: 名前↑ · 0件",
+                "通常権限 · 名前↑ · 0件",
                 listOf("内部ストレージ", "Download"),
                 listOf(entry("..", dir = true).copy(isParentEntry = true)),
                 emptyText = "このフォルダは空です"

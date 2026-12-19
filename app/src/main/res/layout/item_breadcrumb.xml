@@ -11,8 +11,8 @@
         android:layout_height="match_parent"
         android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
-        android:paddingHorizontal="4dp"
-        android:minWidth="40dp"
+        android:paddingHorizontal="6dp"
+        android:minWidth="32dp"
         android:textSize="13sp"
         android:textColor="@color/on_chrome_bar" />
 
@@ -20,7 +20,7 @@
         android:id="@+id/segmentSeparator"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="/"
+        android:text="›"
         android:textSize="13sp"
         android:textColor="@color/on_chrome_bar_variant" />
 

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 一覧行は3カラム固定: アイコン(選択トグル) / 名前+メタ / サイズ右端固定列。
+     サイズ列を独立させることで、名前やメタの長さによらず縦に目で追える。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -6,21 +8,19 @@
     android:gravity="center_vertical"
     android:foreground="?attr/selectableItemBackground"
     android:background="@drawable/bg_file_row"
-    android:minHeight="52dp">
+    android:minHeight="48dp"
+    android:paddingEnd="10dp">
 
-    <!-- アイコン部分の選択トグルは、Amaze File Managerの実装(rowlayout.xml)を確認したところ、
-         アイコン画像そのもの(40dp)ではなく、それを囲む56dp幅×行の全高のコンテナ全体が
-         タップ領域になっていた。以前は44dp角のみだったため、それに合わせて拡大した。 -->
     <FrameLayout
         android:id="@+id/iconTapArea"
-        android:layout_width="48dp"
+        android:layout_width="46dp"
         android:layout_height="match_parent"
-        android:background="?attr/selectableItemBackground">
+        android:background="?attr/selectableItemBackgroundBorderless">
 
         <ImageView
             android:id="@+id/iconView"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_file" />
@@ -32,7 +32,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingVertical="2dp"
+        android:paddingVertical="3dp"
         android:paddingEnd="8dp">
 
         <TextView
@@ -44,31 +44,25 @@
             android:maxLines="1"
             android:ellipsize="middle" />
 
-        <!-- メタ情報は左、サイズは右端列に固定して縦に目で追えるようにする -->
-        <LinearLayout
+        <TextView
+            android:id="@+id/metaView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/metaView"
-                android:fontFamily="monospace"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:textSize="12sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <TextView
-                android:id="@+id/sizeView"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="12sp"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/sizeView"
+        android:layout_width="64dp"
+        android:layout_height="wrap_content"
+        android:gravity="end|center_vertical"
+        android:textSize="11sp"
+        android:maxLines="1"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
 </LinearLayout>
