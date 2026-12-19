@@ -516,6 +516,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTitle() {
+        Breadcrumb.render(
+            this, binding.breadcrumbScroll, binding.breadcrumbBar,
+            currentPath, rootPath, rootLabel
+        ) { path -> loadDirectory(path) }
         if (selectionMode) {
             binding.headerTitle.text = "${selectedPaths.size}件"
             binding.headerParentPath.text = currentPath

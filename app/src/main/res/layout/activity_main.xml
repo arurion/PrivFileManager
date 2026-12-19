@@ -14,7 +14,7 @@
         <!-- ヘッダー: 左端に戻る矢印、現在のフォルダ名(件数付き)を大きく、
              下に親パス、タイトル領域右下にストレージ切替の小さい三角。
              右側は検索/グリッド/オーバーフローの3つ(メニュー側で構成)。
-             パンくずは置かず、現在名+親パスの2行で現在地を示す -->
+             現在名+親パスの2行で現在地を示し、直下の小さいパンくずで祖先へ跳べる -->
         <LinearLayout
             android:id="@+id/headerPanel"
             android:tag="glass_chrome"
@@ -77,6 +77,28 @@
                         android:textColor="@color/text_secondary" />
                 </FrameLayout>
             </com.google.android.material.appbar.MaterialToolbar>
+
+            <!-- 小さめのパンくず: 祖先階層への直接ジャンプ用。横スクロールで
+                 深い階層でも崩れず、ルート時も高さを保ってレイアウトシフトを避ける -->
+            <HorizontalScrollView
+                android:id="@+id/breadcrumbScroll"
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:scrollbars="none"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:clipToPadding="false"
+                android:fadingEdge="horizontal"
+                android:requiresFadingEdge="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/breadcrumbBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:paddingEnd="12dp"
+                    android:gravity="center_vertical" />
+            </HorizontalScrollView>
 
             <!-- 情報行: 特権モード等の誤認防止のため、通常権限以外でのみ出す -->
             <TextView

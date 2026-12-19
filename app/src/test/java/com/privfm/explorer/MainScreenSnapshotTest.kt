@@ -9,6 +9,7 @@ import app.cash.paparazzi.Paparazzi
 import com.android.resources.NightMode
 import com.privfm.explorer.databinding.ActivityMainBinding
 import com.privfm.explorer.fs.FileEntry
+import com.privfm.explorer.ui.Breadcrumb
 import com.privfm.explorer.ui.FileAdapter
 import com.privfm.explorer.util.AppPreferences
 import org.junit.Rule
@@ -43,7 +44,8 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         entries: List<FileEntry>,
         selection: Boolean = false,
         emptyText: String? = null,
-        status: String? = null
+        status: String? = null,
+        breadcrumbPath: String = "/storage/emulated/0"
     ): View {
         AppPreferences.init(paparazzi.context)
         val binding = ActivityMainBinding.inflate(LayoutInflater.from(paparazzi.context))
@@ -55,6 +57,10 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         binding.headerTitle.text = title
         binding.headerParentPath.text = parentPath
         binding.storageTriangle.visibility = if (selection) View.GONE else View.VISIBLE
+        Breadcrumb.render(
+            paparazzi.context, binding.breadcrumbScroll, binding.breadcrumbBar,
+            breadcrumbPath, "/", "デバイス (/)"
+        ) {}
         if (status != null) {
             binding.statusBar.visibility = View.VISIBLE
             binding.statusBar.text = status
@@ -111,7 +117,8 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
                 "backup (9)",
                 "/storage/emulated/0/Android/data/com.example.verylongpackagename/files/documents/2026/12",
                 sampleEntries(),
-                status = "モード: Shizuku / 並び: 更新日時↓ / 隠し表示"
+                status = "モード: Shizuku / 並び: 更新日時↓ / 隠し表示",
+                breadcrumbPath = "/storage/emulated/0/Android/data/com.example.verylongpackagename/files/documents/2026/12/backup"
             )
         )
     }
