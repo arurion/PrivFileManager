@@ -25,6 +25,7 @@ import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ArchiveOpenAction
 import com.privfm.explorer.util.ListDensity
 import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.GlassShaderType
 import com.privfm.explorer.util.ListFontScale
 import com.privfm.explorer.util.SevenZMethodChoice
@@ -215,6 +216,7 @@ object SettingsUi {
                 }
                 .setNegativeButton("キャンセル", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
         }
     }
 
@@ -288,6 +290,7 @@ object SettingsUi {
                 list.addView(item)
             }
             dialog.show()
+            GlassTheme.applyToDialog(dialog)
         }
     }
 
@@ -411,6 +414,7 @@ object SettingsUi {
                 }
                 .setNegativeButton("キャンセル", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
         }
         choiceRow(
             c, parent, "ガラス表現",

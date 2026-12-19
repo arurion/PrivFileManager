@@ -51,18 +51,54 @@ class GlassDrawable(
 
     enum class Variant(val alpha: Float, val radiusDp: Float) {
         CHROME(0.34f, 0f),
-        DRAWER(0.86f, 0f),
-        PANEL(0.90f, 8f),
-        SELECTED(0.54f, 4f)
+        // 透け感は残す(5.5.12改)。可読性は不透明度で塞がず、
+        // 淡いティントと文字のグローで確保する
+        DRAWER(0.78f, 0f),
+        PANEL(0.82f, 8f),
+        DIALOG(0.84f, 24f),
+        SELECTED(0.52f, 4f)
     }
 
     private val density = context.resources.displayMetrics.density
-    private val tint = ContextCompat.getColor(context, R.color.glass_tint)
     private val edgeHighlight = ContextCompat.getColor(context, R.color.chrome_edge_highlight)
     private val edge = ContextCompat.getColor(context, R.color.chrome_edge)
     private val night = (context.resources.configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * 面に実際に使うティント(5.5.12)。
+     * glass_tintは明るいシアンで、大きな面に高alphaで塗るとダークでも
+     * 明るいまま白文字が読めず、ライトでも彩度が強すぎた。面積の大きい
+     * 面ほど、ダークでは深い紺へ、ライトでは淡い色へ寄せて、
+     * 文字とのコントラストを確保する(可読性優先)。
+     */
+    private val tint: Int = run {
+        val base = ContextCompat.getColor(context, R.color.glass_tint)
+        val target: Int
+        val amount: Float
+        if (night) {
+            target = 0xFF0E2238.toInt()
+            amount = when (variant) {
+                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.86f
+                Variant.SELECTED -> 0.55f
+                Variant.CHROME -> 0.55f
+            }
+        } else {
+            target = 0xFFFFFFFF.toInt()
+            amount = when (variant) {
+                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.80f
+                Variant.SELECTED -> 0.55f
+                Variant.CHROME -> 0.48f
+            }
+        }
+        fun mix(a: Int, b: Int) = (a + (b - a) * amount).toInt()
+        Color.rgb(
+            mix(Color.red(base), Color.red(target)),
+            mix(Color.green(base), Color.green(target)),
+            mix(Color.blue(base), Color.blue(target))
+        )
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -144,7 +180,7 @@ class GlassDrawable(
                 node = it; nodeW = w; nodeH = h
                 it.setPosition(0, 0, w, h)
                 val blur = 4f * density
-                val saturation = android.graphics.ColorMatrix().apply { setSaturation(1.35f) }
+                val saturation = android.graphics.ColorMatrix().apply { setSaturation(0.72f) }
                 it.setRenderEffect(
                     RenderEffect.createChainEffect(
                         RenderEffect.createColorFilterEffect(
@@ -326,7 +362,7 @@ class GlassDrawable(
         edgePaint.strokeWidth = w
         // 外側の縁(全周)。ヘッダーは上下だけが画面端に接するので線で引く
         edgePaint.color = edge
-        if (variant == Variant.PANEL || variant == Variant.SELECTED) {
+        if (variant == Variant.PANEL || variant == Variant.DIALOG || variant == Variant.SELECTED) {
             val outer = RectF(rect.left + w / 2, rect.top + w / 2, rect.right - w / 2, rect.bottom - w / 2)
             canvas.drawRoundRect(outer, radius, radius, edgePaint)
         } else {
@@ -354,7 +390,7 @@ class GlassDrawable(
             rect.left + radius, rect.bottom - w * 1.5f,
             rect.right - radius, rect.bottom - w * 1.5f, edgePaint
         )
-        if (variant == Variant.PANEL || variant == Variant.SELECTED) {
+        if (variant == Variant.PANEL || variant == Variant.DIALOG || variant == Variant.SELECTED) {
             canvas.drawLine(
                 rect.right - w * 1.5f, rect.top + radius,
                 rect.right - w * 1.5f, rect.bottom - radius, edgePaint
@@ -405,12 +441,12 @@ class GlassDrawable(
                 float mask = 1.0 - smoothstep(-0.75, 0.75, d);
                 if (mask <= 0.0) return half4(0.0);
 
-                // saturate(135%)相当: 輝度から離す
+                // 彩度を落とす: 輝度へ寄せて淡く澄んだ色にする
                 float lum = dot(tint.rgb, float3(0.299, 0.587, 0.114));
-                float3 col = clamp(lum + (tint.rgb - lum) * 1.45, 0.0, 1.0);
+                float3 col = clamp(lum + (tint.rgb - lum) * 0.72, 0.0, 1.0);
 
                 // ティントの重ね: 上は淡く白寄り、下は深いティントをもう1層
-                col = mix(col, float3(1.0), (1.0 - uv.y) * mix(0.20, 0.10, dark));
+                col = mix(col, float3(1.0), (1.0 - uv.y) * mix(0.12, 0.05, dark));
                 col = mix(col, col * float3(0.72, 0.86, 1.08), uv.y * 0.55);
                 // 上が明るく下が沈む縦グラデーション
                 float grad = mix(1.16, 0.80, uv.y);
@@ -418,7 +454,7 @@ class GlassDrawable(
 
                 // 左上から差す柔らかい光
                 float glow = exp(-2.6 * length((uv - float2(0.18, -0.25)) * float2(1.0, 1.6)));
-                col += glow * mix(0.22, 0.11, dark);
+                col += glow * mix(0.16, 0.07, dark);
 
                 // 斜めの反射帯。屈折っぽく帯をわずかに歪ませる
                 float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012

@@ -478,8 +478,17 @@ class MainActivity : AppCompatActivity() {
             if (engineLabel != "通常権限" || runAsPackage != null || searchQuery.isNotBlank())
                 android.view.View.VISIBLE else android.view.View.GONE
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
-        binding.navigationView.getHeaderView(0)
-            ?.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
+        binding.navigationView.getHeaderView(0)?.let { header ->
+            header.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
+            // 高度ガラスのときだけドロワーヘッダーもガラス面にする
+            if (com.privfm.explorer.util.AppPreferences.glassMode ==
+                com.privfm.explorer.util.GlassMode.ADVANCED
+            ) {
+                header.background = com.privfm.explorer.util.GlassDrawable(
+                    this, com.privfm.explorer.util.GlassDrawable.Variant.DRAWER
+                )
+            }
+        }
     }
 
     // ---- 読み込み・パンくず ----
@@ -1139,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle(title)
                 .setItems(items.toTypedArray()) { _, which -> onSelect(which) }
                 .show()
-            dialog.window?.decorView?.let { GlassTheme.applyToDialogSurface(it) }
+            GlassTheme.applyToDialog(dialog)
         }
     }
 

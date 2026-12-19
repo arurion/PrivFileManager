@@ -49,17 +49,49 @@ object GlassTheme {
     val advancedSupported: Boolean
         get() = true
 
-    /** ダイアログ/ボトムシートの面へ高度ガラスを掛ける(静的な面だけ) */
+    /** ボトムシートの面へ高度ガラスを掛ける(静的な面だけ) */
     fun applyToDialogSurface(view: View) {
         if (AppPreferences.glassMode == GlassMode.ADVANCED) {
             view.background = GlassDrawable(view.context, GlassDrawable.Variant.PANEL)
+            applyTextGlow(view)
+        }
+    }
+
+    /** ダイアログの面へ高度ガラスを掛ける(5.5.12。素の白いダイアログにしない) */
+    fun applyToDialog(dialog: android.app.Dialog) {
+        if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+            dialog.window?.setBackgroundDrawable(
+                GlassDrawable(dialog.context, GlassDrawable.Variant.DIALOG)
+            )
+            dialog.window?.decorView?.let { applyTextGlow(it) }
+        }
+    }
+
+    /**
+     * ガラスの上の文字へグロー(可読性の死守)。
+     * 透け感を残す代わりに、文字の背後に柔らかい光彩を敷く。
+     * ライトでは白、ダークでは暗色の影へ反転する。
+     */
+    fun applyTextGlow(view: View) {
+        if (view is TextView) {
+            val night = (view.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val density = view.resources.displayMetrics.density
+            view.setShadowLayer(
+                8f * density, 0f, 0f,
+                if (night) 0xB3000000.toInt() else 0xE6FFFFFF.toInt()
+            )
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) applyTextGlow(view.getChildAt(i))
         }
     }
 
     fun applyToView(view: View, mode: GlassMode) = applyToView(view, mode, inChrome = false)
 
     private fun applyToView(view: View, mode: GlassMode, inChrome: Boolean) {
-        val chrome = inChrome || view.tag == "glass_chrome"
+        val chrome = inChrome || view.tag == "glass_chrome" || view.tag == "glass_drawer"
         // キャプション文字のグロー(Aeroのタイトル文字): 高度ガラスの
         // 枠の上に直接置く短い文字だけに、柔らかい白い光彩を敷く。
         // ダークでは暗色の影へ反転して輪郭の滲みを防ぐ
@@ -89,6 +121,11 @@ object GlassTheme {
                 if (mode == GlassMode.NONE) R.drawable.bg_content_opaque
                 else R.drawable.bg_content
             )
+            // ドロワーヘッダーは高度ガラスのときだけ面を差し替える
+            // (なし/軽量の見た目は変えない)
+            "glass_nav_header" -> if (mode == GlassMode.ADVANCED && advancedSupported) {
+                view.background = GlassDrawable(view.context, GlassDrawable.Variant.DRAWER)
+            }
             "glass_drawer" -> when {
                 mode == GlassMode.ADVANCED && advancedSupported ->
                     view.background = GlassDrawable(view.context, GlassDrawable.Variant.DRAWER)

@@ -172,14 +172,14 @@ object GlassGlRenderer {
             if (mask <= 0.0) { gl_FragColor = vec4(0.0); return; }
 
             float lum = dot(tint.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 col = clamp(lum + (tint.rgb - lum) * 1.45, 0.0, 1.0);
-            col = mix(col, vec3(1.0), (1.0 - uv.y) * mix(0.20, 0.10, dark));
+            vec3 col = clamp(lum + (tint.rgb - lum) * 0.72, 0.0, 1.0);
+            col = mix(col, vec3(1.0), (1.0 - uv.y) * mix(0.12, 0.05, dark));
             col = mix(col, col * vec3(0.72, 0.86, 1.08), uv.y * 0.55);
             col *= mix(1.16, 0.80, uv.y);
             col *= mix(1.03, 1.0, dark);
 
             float glow = exp(-2.6 * length((uv - vec2(0.18, -0.25)) * vec2(1.0, 1.6)));
-            col += glow * mix(0.22, 0.11, dark);
+            col += glow * mix(0.16, 0.07, dark);
 
             // 屈折っぽく帯を歪ませる
             float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012

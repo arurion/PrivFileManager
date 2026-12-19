@@ -98,6 +98,9 @@ object ViewSortPanel {
             currentAscending = picked == 0
             onSortChanged(currentSort, currentAscending)
         }
+        if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+            GlassTheme.applyTextGlow(layout)
+        }
         return layout
     }
 }

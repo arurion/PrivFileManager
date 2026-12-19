@@ -4,6 +4,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/bg_nav_header"
+    android:tag="glass_nav_header"
     android:padding="20dp">
 
     <TextView
