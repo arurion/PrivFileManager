@@ -32,10 +32,45 @@ object GlassTheme {
         controller.isAppearanceLightNavigationBars = lightBars
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         applyTo(activity, root, AppPreferences.glassEffect)
+        // 濃色ヘッダのある画面ではステータスバーも同じ色に揃える
+        if (findTagged(root, "chrome_bar") != null && !AppPreferences.glassEffect) {
+            activity.window.statusBarColor = chromeColor(activity)
+            controller.isAppearanceLightStatusBars = false
+        }
     }
 
     private fun applyTo(activity: Activity, view: View, glass: Boolean) {
         when (view.tag as? String) {
+            "chrome_bar" -> {
+                if (glass) {
+                    view.setBackgroundResource(R.drawable.bg_chrome_glass)
+                    view.backgroundTintList = ColorStateList.valueOf(
+                        withAlpha(
+                            UiTheme.themeColor(activity, androidx.appcompat.R.attr.colorPrimary),
+                            0x66
+                        )
+                    )
+                } else {
+                    view.backgroundTintList = null
+                    view.setBackgroundColor(chromeColor(activity))
+                }
+            }
+            "bottom_bar" -> {
+                if (glass) {
+                    view.setBackgroundResource(R.drawable.bg_chrome_glass)
+                    view.backgroundTintList = ColorStateList.valueOf(
+                        withAlpha(
+                            UiTheme.themeColor(activity, androidx.appcompat.R.attr.colorPrimary),
+                            0x66
+                        )
+                    )
+                } else {
+                    view.backgroundTintList = null
+                    view.setBackgroundColor(
+                        androidx.core.content.ContextCompat.getColor(activity, R.color.bottom_bar)
+                    )
+                }
+            }
             "glass_chrome" -> {
                 if (glass) {
                     view.setBackgroundResource(R.drawable.bg_chrome_glass)
@@ -69,6 +104,27 @@ object GlassTheme {
                 applyTo(activity, view.getChildAt(i), glass)
             }
         }
+    }
+
+    /** ヘッダの濃色面。テーマのプライマリを暗くして白文字が読める濃さにする。 */
+    private fun chromeColor(activity: Activity): Int {
+        val primary = UiTheme.themeColor(activity, androidx.appcompat.R.attr.colorPrimary)
+        val factor = if (UiTheme.isNight(activity)) 0.45f else 0.68f
+        return Color.rgb(
+            (Color.red(primary) * factor).toInt(),
+            (Color.green(primary) * factor).toInt(),
+            (Color.blue(primary) * factor).toInt()
+        )
+    }
+
+    private fun findTagged(view: View, tag: String): View? {
+        if (view.tag == tag) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findTagged(view.getChildAt(i), tag)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =

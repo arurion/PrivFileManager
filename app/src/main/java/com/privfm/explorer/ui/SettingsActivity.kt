@@ -169,6 +169,8 @@ class SettingsActivity : AppCompatActivity() {
             AppPreferences.showPermissions = true
             AppPreferences.bottomActionBar = true
             AppPreferences.glassEffect = false
+            AppPreferences.colorSource = ColorSource.PRESET
+            AppPreferences.accentPreset = AccentPreset.TEAL
             GlassTheme.apply(this)
             buildAppearanceSettings()
             Toast.makeText(this, "実用プリセットを適用しました", Toast.LENGTH_SHORT).show()

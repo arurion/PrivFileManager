@@ -46,7 +46,7 @@
     <color name="inverse_on_surface">#1A1C1E</color>
     <color name="inverse_primary">#1F6FEB</color>
 
-    <color name="icon_folder">#7DB8FF</color>
+    <color name="icon_folder">#E8A33D</color>
     <color name="icon_image">#F29BC0</color>
     <color name="icon_video">#B79CFF</color>
     <color name="icon_audio">#5FD3DC</color>
@@ -56,4 +56,9 @@
     <color name="icon_code">#7DB8FF</color>
     <color name="icon_document">#9FB8D4</color>
     <color name="icon_generic">#8FA9C4</color>
+    <color name="chrome_bar">#07332E</color>
+    <color name="on_chrome_bar">#FFFFFF</color>
+    <color name="on_chrome_bar_variant">#C7E3DE</color>
+    <color name="bottom_bar">#1C1C1C</color>
+    <color name="row_divider">#3A3F46</color>
 </resources>

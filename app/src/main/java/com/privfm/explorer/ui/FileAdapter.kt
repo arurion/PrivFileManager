@@ -98,7 +98,7 @@ class FileAdapter(
             holder.nameView.text = context.getString(R.string.up_directory)
             holder.metaView.text = ""
             holder.sizeView?.text = ""
-            holder.itemView.background = null
+            holder.itemView.setBackgroundResource(R.drawable.bg_file_row)
             holder.itemView.isSelected = false
             holder.itemView.contentDescription = context.getString(R.string.up_directory)
             holder.itemView.setOnClickListener { onClick(entry) }
@@ -134,7 +134,7 @@ class FileAdapter(
         }
 
         holder.itemView.setBackgroundResource(
-            if (selected) R.drawable.bg_selected_row else 0
+            if (selected) R.drawable.bg_selected_row else R.drawable.bg_file_row
         )
         holder.itemView.isSelected = selected
         holder.itemView.contentDescription = buildString {

@@ -421,6 +421,7 @@ class MainActivity : AppCompatActivity() {
             })
         } else {
             supportActionBar?.title = "${selectedPaths.size}件"
+            updateSelectionSubtitle()
         }
         return true
     }
@@ -618,9 +619,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    /** 選択中は副題に選択件数と合計サイズ(フォルダは除く)を出す。 */
+    private fun updateSelectionSubtitle() {
+        if (!selectionMode) return
+        val selected = currentEntries.filter { selectedPaths.contains(it.path) }
+        val total = selected.filter { !it.isDirectory }.sumOf { it.sizeBytes }
+        val dirs = selected.count { it.isDirectory }
+        val sizeText = android.text.format.Formatter.formatShortFileSize(this, total)
+        supportActionBar?.subtitle =
+            if (dirs > 0) "選択中 ${selected.size}件 · $sizeText (フォルダ${dirs}件除く)"
+            else "選択中 ${selected.size}件 · $sizeText"
+    }
+
     private fun updateTitle() {
         if (selectionMode) {
             supportActionBar?.title = "${selectedPaths.size}件"
+            updateSelectionSubtitle()
             return
         }
         // 固定のアプリ名や現在フォルダ名ではなく、起点切替であることが分かる表示にする。
@@ -1339,7 +1354,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
         }
-        if (enabled) supportActionBar?.title = "${selectedPaths.size}件" else updateTitle()
+        if (enabled) { supportActionBar?.title = "${selectedPaths.size}件"; updateSelectionSubtitle() } else updateTitle()
         updateBottomBars()
     }
 
@@ -1352,6 +1367,7 @@ class MainActivity : AppCompatActivity() {
             setSelectionMode(false)
         } else {
             supportActionBar?.title = "${selectedPaths.size}件"
+            updateSelectionSubtitle()
             adapter.notifyItemChangedForPath(entry.path)
         }
     }

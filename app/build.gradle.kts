@@ -25,8 +25,8 @@ android {
         applicationId = "com.privfm.explorer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "5.9.1"
+        versionCode = 21
+        versionName = "5.10.0"
     }
 
     signingConfigs {

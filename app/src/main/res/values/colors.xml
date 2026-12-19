@@ -57,7 +57,7 @@
     <color name="inverse_primary">#8FC2FF</color>
 
     <!-- ファイル種別アイコンの色(トーンを揃えた判別用の色) -->
-    <color name="icon_folder">#1F6FEB</color>
+    <color name="icon_folder">#D98E1B</color>
     <color name="icon_image">#C2437B</color>
     <color name="icon_video">#6D4AC8</color>
     <color name="icon_audio">#0E7C86</color>
@@ -67,4 +67,9 @@
     <color name="icon_code">#1F6FEB</color>
     <color name="icon_document">#47617E</color>
     <color name="icon_generic">#5B7A99</color>
+    <color name="chrome_bar">#0B5A50</color>
+    <color name="on_chrome_bar">#FFFFFF</color>
+    <color name="on_chrome_bar_variant">#C7E3DE</color>
+    <color name="bottom_bar">#EDEDED</color>
+    <color name="row_divider">#C9CDD2</color>
 </resources>

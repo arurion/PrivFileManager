@@ -5,6 +5,7 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:foreground="?attr/selectableItemBackground"
+    android:background="@drawable/bg_file_row"
     android:minHeight="52dp">
 
     <!-- アイコン部分の選択トグルは、Amaze File Managerの実装(rowlayout.xml)を確認したところ、
@@ -18,8 +19,8 @@
 
         <ImageView
             android:id="@+id/iconView"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_file" />
@@ -31,14 +32,14 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingVertical="4dp"
+        android:paddingVertical="2dp"
         android:paddingEnd="8dp">
 
         <TextView
             android:id="@+id/nameView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textColor="?attr/colorOnSurface"
             android:maxLines="1"
             android:ellipsize="middle" />
@@ -51,6 +52,7 @@
 
             <TextView
                 android:id="@+id/metaView"
+                android:fontFamily="monospace"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content"

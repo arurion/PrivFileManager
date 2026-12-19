@@ -178,12 +178,12 @@ object AppPreferences {
     var colorSource: ColorSource
         get() = ColorSource.entries.find { it.name == safeString(KEY_COLOR_SOURCE, null) }
             ?: if (prefs.contains(KEY_DYNAMIC_COLOR) && !dynamicColor) ColorSource.PRESET
-               else ColorSource.SYSTEM_DYNAMIC
+               else ColorSource.PRESET
         set(value) = prefs.edit().putString(KEY_COLOR_SOURCE, value.name).apply()
 
     var accentPreset: AccentPreset
         get() = AccentPreset.entries.find { it.name == safeString(KEY_ACCENT_PRESET, null) }
-            ?: AccentPreset.BLUE
+            ?: AccentPreset.TEAL
         set(value) = prefs.edit().putString(KEY_ACCENT_PRESET, value.name).apply()
 
     /** カスタムアクセント色(ARGB)。既定は青 */
@@ -202,7 +202,7 @@ object AppPreferences {
 
     var listFontScale: ListFontScale
         get() = ListFontScale.entries.find { it.name == safeString(KEY_FONT_SCALE, null) }
-            ?: ListFontScale.NORMAL
+            ?: ListFontScale.SMALL
         set(value) = prefs.edit().putString(KEY_FONT_SCALE, value.name).apply()
 
     var viewMode: ViewMode
