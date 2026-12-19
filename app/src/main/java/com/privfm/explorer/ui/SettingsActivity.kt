@@ -1,36 +1,153 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.privfm.explorer.ui
 
+import android.net.Uri
 import android.os.Bundle
-import android.view.View
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ActivitySettingsBinding
 import com.privfm.explorer.shell.AdbShell
 import com.privfm.explorer.shell.RootShell
-import com.privfm.explorer.shell.ShellMode
 import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.GlassTheme
-import com.privfm.explorer.util.AccentPreset
-import com.privfm.explorer.util.ListDensity
-import com.privfm.explorer.util.ListFontScale
-import com.privfm.explorer.util.SystemBarMode
-import com.privfm.explorer.util.ThemeMode
-import com.privfm.explorer.util.ViewMode
-import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import android.widget.LinearLayout
-import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * 設定画面。トップは分類リストだけ、各分類は別画面(2階層)。
+ * 中身の組み立ては [SettingsUi]、ここは遷移と実処理(ADB・バックアップ)を持つ。
+ */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
+    private var category: SettingsUi.Category? = null
+    private var engineStatus: String = "接続状態を確認しています…"
+
+    private val backupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(AppPreferences.exportSettingsJson().toByteArray(Charsets.UTF_8))
+                } ?: error("書き出し先を開けませんでした")
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@SettingsActivity,
+                    if (result.isSuccess) "設定をバックアップしました"
+                    else "バックアップ失敗: ${result.exceptionOrNull()?.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private val restoreLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val json = contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8)
+                } ?: error("読み込み元を開けませんでした")
+                AppPreferences.importSettingsJson(json)
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { count ->
+                    Toast.makeText(
+                        this@SettingsActivity, "設定を復元しました(${count}項目)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    GlassTheme.apply(this@SettingsActivity)
+                    render()
+                }.onFailure {
+                    Toast.makeText(
+                        this@SettingsActivity, "復元失敗: ${it.message}", Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private val actions = object : SettingsUi.Actions {
+        override fun onCategory(category: SettingsUi.Category?) {
+            this@SettingsActivity.category = category
+            render()
+        }
+
+        override fun onChanged() {
+            GlassTheme.apply(this@SettingsActivity)
+            render()
+        }
+
+        override fun onBackup() {
+            backupLauncher.launch("privfm-settings.json")
+        }
+
+        override fun onRestore() {
+            restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
+
+        override fun onClearBookmarks() {
+            AppPreferences.clearSafBookmarks()
+            Toast.makeText(this@SettingsActivity, "ブックマークを削除しました", Toast.LENGTH_SHORT).show()
+            render()
+        }
+
+        override fun onAdbPair(host: String, port: Int, code: String, status: (String) -> Unit) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = AdbShell.pair(this@SettingsActivity, host, port, code)
+                withContext(Dispatchers.Main) {
+                    status(
+                        if (result.isSuccess) {
+                            "ペア設定に成功しました。続けて②の接続用IP/ポートを入力し、接続テストしてください。"
+                        } else {
+                            "ペア設定に失敗しました: ${result.exceptionOrNull()?.message}"
+                        }
+                    )
+                }
+            }
+        }
+
+        override fun onAdbConnect(host: String, port: Int, status: (String) -> Unit) {
+            AppPreferences.adbHost = host
+            AppPreferences.adbPort = port
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = AdbShell.connect(this@SettingsActivity, host, port)
+                withContext(Dispatchers.Main) {
+                    updateEngineStatus()
+                    status(
+                        if (result.isSuccess) {
+                            "接続成功: ADB経由でシェルを実行できる状態になりました"
+                        } else {
+                            "接続失敗: ${result.exceptionOrNull()?.message}\n" +
+                                "①のペア設定がまだの場合は、先にペア設定を行ってください。"
+                        }
+                    )
+                }
+            }
+        }
+
+        override fun engineStatusText(): String = engineStatus
+
+        override fun adbStatusText(): String = when {
+            AdbShell.isConnected() -> "接続中です"
+            AdbShell.isConfigured() -> "接続先が保存されています(未接続)。接続テストで接続できます"
+            else -> "未設定です"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,322 +156,60 @@ class SettingsActivity : AppCompatActivity() {
         GlassTheme.apply(this)
         setSupportActionBar(binding.settingsToolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-
-        when (ShellManager.preferredMode) {
-            ShellMode.AUTO -> binding.modeAuto.isChecked = true
-            ShellMode.SHIZUKU -> binding.modeShizuku.isChecked = true
-            ShellMode.ROOT -> binding.modeRoot.isChecked = true
-            ShellMode.ADB -> binding.modeAdb.isChecked = true
-            ShellMode.NORMAL -> binding.modeNormal.isChecked = true
+        category = savedInstanceState?.getString(KEY_CATEGORY)?.let { name ->
+            SettingsUi.Category.entries.find { it.name == name }
         }
-        updateAdbGroupVisibility(ShellManager.preferredMode)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (category != null) {
+                    category = null
+                    render()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
         updateEngineStatus()
-        updateBookmarkStatus()
-        binding.adbStatusView.text = when {
-            AdbShell.isConnected() -> "接続中です"
-            AdbShell.isConfigured() -> "接続先が保存されています(未接続)。接続テストで接続できます"
-            else -> "未設定です"
-        }
-
-        binding.modeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
-            val newMode = when (checkedId) {
-                binding.modeShizuku.id -> ShellMode.SHIZUKU
-                binding.modeRoot.id -> ShellMode.ROOT
-                binding.modeAdb.id -> ShellMode.ADB
-                binding.modeNormal.id -> ShellMode.NORMAL
-                else -> ShellMode.AUTO
-            }
-            ShellManager.preferredMode = newMode
-            updateAdbGroupVisibility(newMode)
-            updateEngineStatus()
-        }
-
-        binding.adbHostInput.setText(AppPreferences.adbHost)
-        binding.adbPortInput.setText(if (AppPreferences.adbPort > 0) AppPreferences.adbPort.toString() else "")
-
-        binding.adbPairButton.setOnClickListener {
-            val host = binding.adbPairHostInput.text.toString().trim()
-            val port = binding.adbPairPortInput.text.toString().trim().toIntOrNull()
-            val code = binding.adbPairCodeInput.text.toString().trim()
-            if (host.isEmpty() || port == null || port !in 1..65535 || code.isEmpty()) {
-                Toast.makeText(this, "IPアドレス・ポート・ペア設定コードを正しく入力してください", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            binding.adbStatusView.text = "ペア設定中…"
-            setAdbButtonsEnabled(false)
-            lifecycleScope.launch(Dispatchers.IO) {
-                val result = AdbShell.pair(this@SettingsActivity, host, port, code)
-                withContext(Dispatchers.Main) {
-                    setAdbButtonsEnabled(true)
-                    result.onSuccess {
-                        binding.adbStatusView.text = "ペア設定に成功しました。続けて②の接続用IP/ポートを入力し、接続テストしてください。"
-                    }.onFailure {
-                        binding.adbStatusView.text = "ペア設定に失敗しました: ${it.message}"
-                    }
-                }
-            }
-        }
-
-        binding.adbConnectTestButton.setOnClickListener {
-            val host = binding.adbHostInput.text.toString().trim()
-            val port = binding.adbPortInput.text.toString().trim().toIntOrNull()
-            if (host.isEmpty() || port == null || port !in 1..65535) {
-                Toast.makeText(this, "IPアドレスとポート番号を正しく入力してください", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            AppPreferences.adbHost = host
-            AppPreferences.adbPort = port
-            binding.adbStatusView.text = "接続中…"
-            setAdbButtonsEnabled(false)
-            lifecycleScope.launch(Dispatchers.IO) {
-                val result = AdbShell.connect(this@SettingsActivity, host, port)
-                withContext(Dispatchers.Main) {
-                    setAdbButtonsEnabled(true)
-                    updateEngineStatus()
-                    result.onSuccess {
-                        binding.adbStatusView.text = "接続成功: ADB経由でシェルを実行できる状態になりました"
-                    }.onFailure {
-                        binding.adbStatusView.text = "接続失敗: ${it.message}\n" +
-                            "①のペア設定がまだの場合は、先にペア設定を行ってください。"
-                    }
-                }
-            }
-        }
-
-        binding.switchShowHidden.isChecked = AppPreferences.showHiddenFiles
-        binding.switchShowHidden.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.showHiddenFiles = checked
-        }
-
-        binding.switchConfirmDelete.isChecked = AppPreferences.confirmBeforeDelete
-        binding.switchConfirmDelete.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.confirmBeforeDelete = checked
-        }
-
-        binding.switchBottomSheetMenus.isChecked = AppPreferences.useBottomSheetMenus
-        binding.switchBottomSheetMenus.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.useBottomSheetMenus = checked
-        }
-
-        binding.switchGlassEffect.isChecked = AppPreferences.glassEffect
-        binding.switchGlassEffect.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.glassEffect = checked
-            GlassTheme.apply(this)
-        }
-
-        binding.switchDynamicColor.isChecked = AppPreferences.dynamicColor
-        binding.switchDynamicColor.setOnCheckedChangeListener { _, checked ->
-            AppPreferences.dynamicColor = checked
-            Toast.makeText(this, "アプリ再起動後に反映されます", Toast.LENGTH_SHORT).show()
-        }
-
-        buildAppearanceSettings()
-
-        binding.clearBookmarksButton.setOnClickListener {
-            AppPreferences.clearSafBookmarks()
-            updateBookmarkStatus()
-            Toast.makeText(this, "ブックマークを削除しました", Toast.LENGTH_SHORT).show()
-        }
+        render()
     }
 
-    /**
-     * 外観カスタマイズ(テーマ/テーマカラー/密度/文字サイズ/表示形式/表示項目)と
-     * システムバー調光。5.6.0で入れて5.5.1で戻したものを、構造は5.5.3のまま復活。
-     * 既定値は現行の見た目と同一で、保存済み設定があればそれを引き継ぐ。
-     */
-    private fun buildAppearanceSettings() {
-        val container = binding.appearanceContainer
-        container.removeAllViews()
-        fun heading(text: String) = TextView(this).apply {
-            this.text = text
-            textSize = 15f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, (16 * resources.displayMetrics.density).toInt(), 0, 0)
-        }
-        fun <T> choiceRow(
-            label: String,
-            entries: List<T>,
-            labelOf: (T) -> String,
-            current: () -> T,
-            onPick: (T) -> Unit
-        ) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                minimumHeight = (52 * resources.displayMetrics.density).toInt()
-                isClickable = true
-                isFocusable = true
-                setBackgroundResource(android.R.drawable.list_selector_background)
-                setOnClickListener {
-                    MaterialAlertDialogBuilder(this@SettingsActivity)
-                        .setTitle(label)
-                        .setSingleChoiceItems(
-                            entries.map(labelOf).toTypedArray(),
-                            entries.indexOf(current()).coerceAtLeast(0)
-                        ) { dialog, which ->
-                            dialog.dismiss()
-                            onPick(entries[which])
-                            buildAppearanceSettings()
-                        }
-                        .setNegativeButton("キャンセル", null)
-                        .show()
-                }
-            }
-            row.addView(TextView(this).apply {
-                text = label
-                textSize = 15f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            row.addView(TextView(this).apply {
-                text = labelOf(current())
-                textSize = 14f
-                alpha = 0.75f
-            })
-            container.addView(row)
-        }
-        fun switchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-            container.addView(MaterialSwitch(this).apply {
-                text = label
-                isChecked = checked
-                setOnCheckedChangeListener { _, value -> onChange(value) }
-            })
-        }
-
-        container.addView(heading("テーマ"))
-        choiceRow("テーマ", ThemeMode.entries, { it.label }, { AppPreferences.themeMode }) { picked ->
-            AppPreferences.themeMode = picked
-            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
-                when (picked) {
-                    ThemeMode.SYSTEM ->
-                        androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                    ThemeMode.LIGHT -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
-                    ThemeMode.DARK -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-                }
-            )
-        }
-        choiceRow(
-            "テーマカラー", AccentPreset.entries, { it.label }, { AppPreferences.accentPreset }
-        ) { picked ->
-            AppPreferences.accentPreset = picked
-            AppPreferences.customAccentColor = 0
-        }
-        // カスタム色は16進入力。空で確定するとプリセットへ戻る
-        val customRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            minimumHeight = (52 * resources.displayMetrics.density).toInt()
-            isClickable = true
-            isFocusable = true
-            setBackgroundResource(android.R.drawable.list_selector_background)
-            setOnClickListener {
-                val input = android.widget.EditText(this@SettingsActivity).apply {
-                    hint = "#RRGGBB"
-                    if (AppPreferences.customAccentColor != 0) {
-                        setText(String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF))
-                    }
-                }
-                MaterialAlertDialogBuilder(this@SettingsActivity)
-                    .setTitle("カスタムテーマカラー")
-                    .setMessage("16進カラーコードを入力してください。空で確定すると固定色に戻ります。")
-                    .setView(input)
-                    .setPositiveButton("適用") { _, _ ->
-                        val text = input.text.toString().trim()
-                        if (text.isEmpty()) {
-                            AppPreferences.customAccentColor = 0
-                        } else {
-                            try {
-                                AppPreferences.customAccentColor =
-                                    android.graphics.Color.parseColor(
-                                        if (text.startsWith("#")) text else "#$text"
-                                    )
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    this@SettingsActivity,
-                                    "カラーコードが不正です",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        buildAppearanceSettings()
-                    }
-                    .setNegativeButton("キャンセル", null)
-                    .show()
-            }
-        }
-        customRow.addView(TextView(this).apply {
-            text = "カスタムテーマカラー"
-            textSize = 15f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        customRow.addView(TextView(this).apply {
-            text = if (AppPreferences.customAccentColor != 0)
-                String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF)
-            else "未設定"
-            textSize = 14f
-            alpha = 0.75f
-        })
-        container.addView(customRow)
-
-        container.addView(heading("一覧"))
-        choiceRow("表示形式", ViewMode.entries, { it.label }, { AppPreferences.viewMode }) { picked ->
-            AppPreferences.viewMode = picked
-        }
-        choiceRow("密度", ListDensity.entries, { it.label }, { AppPreferences.listDensity }) { picked ->
-            AppPreferences.listDensity = picked
-        }
-        choiceRow(
-            "文字サイズ", ListFontScale.entries, { it.label }, { AppPreferences.listFontScale }
-        ) { picked ->
-            AppPreferences.listFontScale = picked
-        }
-        switchRow("サイズを表示", AppPreferences.showSize) { AppPreferences.showSize = it }
-        switchRow("日時を表示", AppPreferences.showDate) { AppPreferences.showDate = it }
-        switchRow("権限を表示", AppPreferences.showPermissions) {
-            AppPreferences.showPermissions = it
-        }
-        switchRow("所有者を表示", AppPreferences.showOwner) { AppPreferences.showOwner = it }
-
-        container.addView(heading("システムバー"))
-        choiceRow(
-            "システムバーのアイコン",
-            SystemBarMode.entries,
-            { it.label },
-            { AppPreferences.systemBarMode }
-        ) { picked ->
-            AppPreferences.systemBarMode = picked
-            GlassTheme.apply(this@SettingsActivity)
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_CATEGORY, category?.name)
     }
 
-    private fun updateAdbGroupVisibility(mode: ShellMode) {
-        // AUTOでもADBが選ばれることがあるため、設定欄はAUTO/ADBで表示する
-        binding.adbSettingsGroup.visibility =
-            if (mode == ShellMode.ADB || mode == ShellMode.AUTO) View.VISIBLE else View.GONE
+    private fun render() {
+        supportActionBar?.title = category?.label ?: getString(R.string.menu_settings)
+        binding.settingsContainer.removeAllViews()
+        binding.settingsContainer.addView(SettingsUi.build(this, category, actions))
     }
 
-    private fun setAdbButtonsEnabled(enabled: Boolean) {
-        binding.adbPairButton.isEnabled = enabled
-        binding.adbConnectTestButton.isEnabled = enabled
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        // バックアップ/復元はトップ右上メニューからも届くようにする
+        menu.add(0, MENU_BACKUP, 0, "設定をバックアップ")
+        menu.add(0, MENU_RESTORE, 1, "設定を復元")
+        return true
     }
 
-    private fun updateBookmarkStatus() {
-        val count = AppPreferences.safBookmarks.size
-        binding.bookmarkStatusView.text = "外部ストレージのブックマーク: ${count}件"
-        binding.clearBookmarksButton.isEnabled = count > 0
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        MENU_BACKUP -> { actions.onBackup(); true }
+        MENU_RESTORE -> { actions.onRestore(); true }
+        else -> super.onOptionsItemSelected(item)
     }
 
     /** 現在の接続可否を表示する(Root判定はバックグラウンドで) */
     private fun updateEngineStatus() {
-        binding.engineStatusView.text = "接続状態を確認しています…"
         lifecycleScope.launch(Dispatchers.IO) {
             val shizuku = ShizukuShell.isAvailable()
             val root = RootShell.isAvailable()
             val adb = AdbShell.isConnected()
             val current = ShellManager.current().label()
             withContext(Dispatchers.Main) {
-                binding.engineStatusView.text =
+                engineStatus =
                     "現在: $current / Shizuku: ${if (shizuku) "接続中" else "未接続"} / " +
                         "Root: ${if (root) "検出" else "なし"} / ADB: ${if (adb) "接続中" else "未接続"}"
+                if (category == SettingsUi.Category.PERMISSION) render()
             }
         }
     }
@@ -362,5 +217,11 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         onBackPressedDispatcher.onBackPressed()
         return true
+    }
+
+    companion object {
+        private const val KEY_CATEGORY = "settings_category"
+        private const val MENU_BACKUP = 1
+        private const val MENU_RESTORE = 2
     }
 }

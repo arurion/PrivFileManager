@@ -30,6 +30,7 @@ import com.privfm.explorer.shell.RootShell
 import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.ArchiveOpenAction
 import com.privfm.explorer.util.ExternalOpener
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.SafPathResolver
@@ -194,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         binding.fileListView.adapter = adapter
         applyViewMode()
         applyAccentColor()
+        applyAppearanceExtras()
 
         setupNavigationDrawer()
 
@@ -326,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         if (::adapter.isInitialized) {
             applyViewMode()
             applyAccentColor()
+            applyAppearanceExtras()
             adapter.notifyDataSetChanged()
             invalidateOptionsMenu()
         }
@@ -565,6 +568,7 @@ class MainActivity : AppCompatActivity() {
      * ものになるため表示しない。
      */
     private fun buildParentEntry(): FileEntry? {
+        if (!AppPreferences.showParentEntry) return null
         if (searchQuery.isNotBlank()) return null
         val parentPath = parentDirectoryPath() ?: return null
         return FileEntry(
@@ -628,6 +632,39 @@ class MainActivity : AppCompatActivity() {
         binding.fileListView.layoutManager =
             if (AppPreferences.viewMode == ViewMode.GRID) GridLayoutManager(this, 3)
             else LinearLayoutManager(this)
+    }
+
+    /** 表示設定の追加分(FAB・つまみ・アニメーション・背景)を反映する */
+    private fun applyAppearanceExtras() {
+        val pickerFab = isCreateDocumentMode || allowMultiplePick
+        binding.fabCreate.visibility = when {
+            isPickMode && !allowMultiplePick -> android.view.View.GONE
+            !pickerFab && !AppPreferences.fabVisible -> android.view.View.GONE
+            else -> android.view.View.VISIBLE
+        }
+        binding.fabCreate.alpha = if (AppPreferences.fabTranslucent) 0.55f else 1f
+        binding.fileListView.isVerticalScrollBarEnabled = AppPreferences.fastScrollThumb
+        binding.fileListView.scrollBarStyle =
+            if (AppPreferences.fastScrollThumb) android.view.View.SCROLLBARS_OUTSIDE_OVERLAY
+            else android.view.View.SCROLLBARS_INSIDE_OVERLAY
+        binding.fileListView.itemAnimator =
+            if (AppPreferences.animationsEnabled) {
+                androidx.recyclerview.widget.DefaultItemAnimator()
+            } else {
+                null
+            }
+        val tint = AppPreferences.backgroundTintPreset
+        if (tint != null) {
+            val color = android.graphics.Color.argb(
+                36,
+                android.graphics.Color.red(tint.color),
+                android.graphics.Color.green(tint.color),
+                android.graphics.Color.blue(tint.color)
+            )
+            binding.root.setBackgroundColor(color)
+        } else {
+            binding.root.setBackgroundResource(R.drawable.bg_environment)
+        }
     }
 
     /** テーマカラー設定をFABへ反映する(既定ではテーマの色のまま) */
@@ -1240,6 +1277,12 @@ class MainActivity : AppCompatActivity() {
                         ShellQuote.normalizePath("${destDir.trimEnd('/')}/${it.name}"))
             }
             withContext(Dispatchers.Main) {
+                if (!AppPreferences.confirmBeforeOverwrite && conflicts.isNotEmpty()) {
+                    // 確認オフでは競合はすべて置換として進める
+                    val decisions = conflicts.associate { it.path to ConflictAction.REPLACE }
+                    executePaste(items, cutMode, destDir, destRunAs, sourceRunAs, decisions)
+                    return@withContext
+                }
                 resolveConflicts(conflicts, 0, mutableMapOf(), null) { decisions, cancelled ->
                     if (!cancelled) {
                         executePaste(items, cutMode, destDir, destRunAs, sourceRunAs, decisions)
@@ -1304,9 +1347,21 @@ class MainActivity : AppCompatActivity() {
         binding.loadingCancel.visibility = android.view.View.VISIBLE
         val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         binding.loadingCancel.setOnClickListener {
-            cancelFlag.set(true)
-            binding.loadingText.text = "キャンセル中…(作成した分を戻しています)"
-            binding.loadingCancel.isEnabled = false
+            fun doCancel() {
+                cancelFlag.set(true)
+                binding.loadingText.text = "キャンセル中…(作成した分を戻しています)"
+                binding.loadingCancel.isEnabled = false
+            }
+            if (AppPreferences.confirmBeforeCancel) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("中止しますか?")
+                    .setMessage("作成した分は戻されます。")
+                    .setPositiveButton("中止する") { _, _ -> doCancel() }
+                    .setNegativeButton("続ける", null)
+                    .show()
+            } else {
+                doCancel()
+            }
         }
         lifecycleScope.launch(Dispatchers.IO) {
             val shell = ShellManager.current()
@@ -1518,15 +1573,21 @@ class MainActivity : AppCompatActivity() {
             if (targets[0].isDirectory) targets[0].name
             else targets[0].name.substringBeforeLast('.', targets[0].name).ifEmpty { targets[0].name }
         } else "archive"
-        val nameInput = makeInputField("$defaultBase.zip", "アーカイブ名")
+        val nameInput = makeInputField("$defaultBase.zip", "アーカイブ名") // 拡張子はrefreshCascadeで既定形式へ合わせる
         layout.addView(nameInput)
 
-        var selectedFormat = ArchiveUtil.Format.ZIP
-        var selectedLevel = -1
-        var selectedEncryption = ArchiveUtil.Encryption.NONE
-        var selectedSplitBytes = 0L
+        var selectedFormat = ArchiveUtil.Format.entries.find {
+            it.name == AppPreferences.compressDefaultFormat
+        } ?: ArchiveUtil.Format.ZIP
+        var selectedLevel = AppPreferences.compressDefaultLevel
+        var selectedEncryption = ArchiveUtil.Encryption.entries.find {
+            it.name == AppPreferences.compressDefaultEncryption
+        } ?: ArchiveUtil.Encryption.NONE
+        var selectedSplitBytes = AppPreferences.compressDefaultSplitBytes
         val formatLabels = compressibleFormats.map { it.first }
-        val formatButton = android.widget.Button(this).apply { text = "形式: ${formatLabels[0]}" }
+        val formatButton = android.widget.Button(this).apply {
+            text = "形式: " + compressibleFormats.first { it.second == selectedFormat }.first
+        }
         val levelButton = android.widget.Button(this)
         val encryptionButton = android.widget.Button(this)
         val passwordInput = makeInputField("", "パスワード").apply {
@@ -1647,6 +1708,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(splitButton)
         val deleteAfterCheck = android.widget.CheckBox(this).apply {
             text = "圧縮後に元ファイルを削除"
+            isChecked = AppPreferences.compressDeleteAfterDefault
         }
         val individualCheck = android.widget.CheckBox(this).apply {
             text = "個別アーカイブを作成"
@@ -1722,6 +1784,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(ArchiveService.EXTRA_ENCRYPTION, encryption.name)
             if (password.isNotEmpty()) putExtra(ArchiveService.EXTRA_PASSWORD, password)
             putExtra(ArchiveService.EXTRA_SPLIT_BYTES, splitBytes)
+            putExtra(ArchiveService.EXTRA_SEVEN_Z_METHOD, AppPreferences.sevenZMethod.name)
+            putExtra(ArchiveService.EXTRA_CHARSET, AppPreferences.compressCharset)
         }
         startForegroundServiceCompat(svcIntent)
         afterStart()
@@ -1735,7 +1799,7 @@ class MainActivity : AppCompatActivity() {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
             val exists = fs.exists(path)
             withContext(Dispatchers.Main) {
-                if (!exists) {
+                if (!exists || !AppPreferences.confirmBeforeOverwrite) {
                     onProceed()
                 } else {
                     MaterialAlertDialogBuilder(this@MainActivity)
@@ -1858,7 +1922,11 @@ class MainActivity : AppCompatActivity() {
             val archiveFormat = FileTypeDetector.archiveFormatFor(detected, entry.name)
             withContext(Dispatchers.Main) {
                 when {
-                    archiveFormat != null -> showArchiveSheet(entry, archiveFormat)
+                    archiveFormat != null -> when (AppPreferences.archiveOpenAction) {
+                        ArchiveOpenAction.MENU -> showArchiveSheet(entry, archiveFormat)
+                        ArchiveOpenAction.BROWSE -> browseArchive(entry, archiveFormat)
+                        ArchiveOpenAction.EXTRACT_HERE -> startExtract(entry, currentPath)
+                    }
                     detected in listOf(
                         FileTypeDetector.Detected.PNG, FileTypeDetector.Detected.JPEG,
                         FileTypeDetector.Detected.GIF, FileTypeDetector.Detected.WEBP,
@@ -2576,6 +2644,8 @@ class MainActivity : AppCompatActivity() {
                                 "同名のフォルダが既に存在します",
                                 Toast.LENGTH_LONG
                             ).show()
+                            destExists && !AppPreferences.confirmBeforeOverwrite ->
+                                performRename(entry, newPath, overwrite = true)
                             destExists -> MaterialAlertDialogBuilder(this@MainActivity)
                                 .setTitle("上書き確認")
                                 .setMessage("$newName は既に存在します。上書きしますか?")

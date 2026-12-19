@@ -41,6 +41,26 @@ object AppPreferences {
     private const val KEY_SHOW_DATE = "show_date"
     private const val KEY_SHOW_PERMISSIONS = "show_permissions"
     private const val KEY_SHOW_OWNER = "show_owner"
+    // 設定UI改善(5.5.5)で追加。既定はすべて従来の挙動と同一
+    private const val KEY_CONFIRM_OVERWRITE = "confirm_before_overwrite"
+    private const val KEY_CONFIRM_CANCEL = "confirm_before_cancel"
+    private const val KEY_ARCHIVE_OPEN_ACTION = "archive_open_action"
+    private const val KEY_COMPRESS_FORMAT = "compress_default_format"
+    private const val KEY_COMPRESS_LEVEL = "compress_default_level"
+    private const val KEY_COMPRESS_ENCRYPTION = "compress_default_encryption"
+    private const val KEY_COMPRESS_SPLIT = "compress_default_split_bytes"
+    private const val KEY_COMPRESS_CHARSET = "compress_charset"
+    private const val KEY_SEVEN_Z_METHOD = "seven_z_method"
+    private const val KEY_COMPRESS_DELETE_AFTER = "compress_delete_after_default"
+    private const val KEY_SHOW_PARENT_ENTRY = "show_parent_entry"
+    private const val KEY_SHOW_THUMBNAILS = "show_thumbnails"
+    private const val KEY_FAST_SCROLL = "fast_scroll_thumb"
+    private const val KEY_SHOW_TIME = "show_time"
+    private const val KEY_FOLDER_COLOR = "folder_color_preset"
+    private const val KEY_BACKGROUND_TINT = "background_tint_preset"
+    private const val KEY_FAB_VISIBLE = "fab_visible"
+    private const val KEY_FAB_TRANSLUCENT = "fab_translucent"
+    private const val KEY_ANIMATIONS = "animations_enabled"
 
     private var prefsOrNull: SharedPreferences? = null
     private var initialized = false
@@ -231,6 +251,163 @@ object AppPreferences {
         get() = SystemBarMode.entries.find { it.name == safeString(KEY_SYSTEM_BAR, null) }
             ?: SystemBarMode.AUTO
         set(value) = prefs.edit().putString(KEY_SYSTEM_BAR, value.name).apply()
+    /** 上書き前に確認するか。既定はON(従来どおり) */
+    var confirmBeforeOverwrite: Boolean
+        get() = safeBoolean(KEY_CONFIRM_OVERWRITE, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONFIRM_OVERWRITE, value).apply()
+
+    /** 実行中処理の中止前に確認するか。既定はOFF(従来どおり即中止) */
+    var confirmBeforeCancel: Boolean
+        get() = safeBoolean(KEY_CONFIRM_CANCEL, false)
+        set(value) = prefs.edit().putBoolean(KEY_CONFIRM_CANCEL, value).apply()
+
+    /** アーカイブをタップしたときの既定動作。既定はメニュー(従来どおり) */
+    var archiveOpenAction: ArchiveOpenAction
+        get() = ArchiveOpenAction.entries.find { it.name == safeString(KEY_ARCHIVE_OPEN_ACTION, null) }
+            ?: ArchiveOpenAction.MENU
+        set(value) = prefs.edit().putString(KEY_ARCHIVE_OPEN_ACTION, value.name).apply()
+
+    // ---- 圧縮の既定値(作成ダイアログの初期値) ----
+    var compressDefaultFormat: String
+        get() = safeString(KEY_COMPRESS_FORMAT, "ZIP") ?: "ZIP"
+        set(value) = prefs.edit().putString(KEY_COMPRESS_FORMAT, value).apply()
+
+    var compressDefaultLevel: Int
+        get() = safeInt(KEY_COMPRESS_LEVEL, -1)
+        set(value) = prefs.edit().putInt(KEY_COMPRESS_LEVEL, value).apply()
+
+    var compressDefaultEncryption: String
+        get() = safeString(KEY_COMPRESS_ENCRYPTION, "NONE") ?: "NONE"
+        set(value) = prefs.edit().putString(KEY_COMPRESS_ENCRYPTION, value).apply()
+
+    var compressDefaultSplitBytes: Long
+        get() = try { prefs.getLong(KEY_COMPRESS_SPLIT, 0L) } catch (e: ClassCastException) { 0L }
+        set(value) = prefs.edit().putLong(KEY_COMPRESS_SPLIT, value).apply()
+
+    /** アーカイブ内ファイル名の文字コード(ZIP/TAR作成時) */
+    var compressCharset: String
+        get() = safeString(KEY_COMPRESS_CHARSET, "UTF-8") ?: "UTF-8"
+        set(value) = prefs.edit().putString(KEY_COMPRESS_CHARSET, value).apply()
+
+    var sevenZMethod: SevenZMethodChoice
+        get() = SevenZMethodChoice.entries.find { it.name == safeString(KEY_SEVEN_Z_METHOD, null) }
+            ?: SevenZMethodChoice.LZMA2
+        set(value) = prefs.edit().putString(KEY_SEVEN_Z_METHOD, value.name).apply()
+
+    var compressDeleteAfterDefault: Boolean
+        get() = safeBoolean(KEY_COMPRESS_DELETE_AFTER, false)
+        set(value) = prefs.edit().putBoolean(KEY_COMPRESS_DELETE_AFTER, value).apply()
+
+    // ---- 一覧 ----
+    var showParentEntry: Boolean
+        get() = safeBoolean(KEY_SHOW_PARENT_ENTRY, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_PARENT_ENTRY, value).apply()
+
+    /** 画像サムネイル。既定はOFF(従来のアイコン表示) */
+    var showThumbnails: Boolean
+        get() = safeBoolean(KEY_SHOW_THUMBNAILS, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_THUMBNAILS, value).apply()
+
+    /** スクロールつまみの常時表示。既定はOFF */
+    var fastScrollThumb: Boolean
+        get() = safeBoolean(KEY_FAST_SCROLL, false)
+        set(value) = prefs.edit().putBoolean(KEY_FAST_SCROLL, value).apply()
+
+    /** 日時表示に時刻を含めるか(日時表示が前提)。既定はON(従来の書式) */
+    var showTime: Boolean
+        get() = safeBoolean(KEY_SHOW_TIME, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_TIME, value).apply()
+
+    // ---- 外観の追加 ----
+    /** フォルダ色。nullならテーマカラーに従う(従来) */
+    var folderColorPreset: AccentPreset?
+        get() = AccentPreset.entries.find { it.name == safeString(KEY_FOLDER_COLOR, null) }
+        set(value) = prefs.edit().apply {
+            if (value == null) remove(KEY_FOLDER_COLOR) else putString(KEY_FOLDER_COLOR, value.name)
+        }.apply()
+
+    /** 背景ティント。nullなら既定の環境光グラデーション */
+    var backgroundTintPreset: AccentPreset?
+        get() = AccentPreset.entries.find { it.name == safeString(KEY_BACKGROUND_TINT, null) }
+        set(value) = prefs.edit().apply {
+            if (value == null) remove(KEY_BACKGROUND_TINT) else putString(KEY_BACKGROUND_TINT, value.name)
+        }.apply()
+
+    var fabVisible: Boolean
+        get() = safeBoolean(KEY_FAB_VISIBLE, true)
+        set(value) = prefs.edit().putBoolean(KEY_FAB_VISIBLE, value).apply()
+
+    var fabTranslucent: Boolean
+        get() = safeBoolean(KEY_FAB_TRANSLUCENT, false)
+        set(value) = prefs.edit().putBoolean(KEY_FAB_TRANSLUCENT, value).apply()
+
+    var animationsEnabled: Boolean
+        get() = safeBoolean(KEY_ANIMATIONS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ANIMATIONS, value).apply()
+
+    /**
+     * 設定のバックアップ(JSON)。ADB接続先とブックマークは端末固有のため含めない。
+     * 復元は既知キーのみを型チェックして取り込む。
+     */
+    fun exportSettingsJson(): String {
+        val obj = org.json.JSONObject()
+        obj.put("app", "PrivFileManager")
+        obj.put("version", 1)
+        val values = org.json.JSONObject()
+        for ((key, value) in prefs.all) {
+            if (key == KEY_ADB_HOST || key == KEY_ADB_PORT || key == KEY_SAF_BOOKMARKS) continue
+            when (value) {
+                is Boolean, is Int, is Long, is String -> values.put(key, value)
+            }
+        }
+        obj.put("values", values)
+        return obj.toString(2)
+    }
+
+    /** 復元できた項目数を返す。形式が違う場合は例外 */
+    fun importSettingsJson(json: String): Int {
+        val obj = org.json.JSONObject(json)
+        require(obj.optString("app") == "PrivFileManager") { "PrivFileManagerの設定ファイルではありません" }
+        val values = obj.getJSONObject("values")
+        val editor = prefs.edit()
+        var count = 0
+        val keys = values.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == KEY_ADB_HOST || key == KEY_ADB_PORT || key == KEY_SAF_BOOKMARKS) continue
+            if (key !in KNOWN_KEYS) continue
+            when (val value = values.get(key)) {
+                is Boolean -> { editor.putBoolean(key, value); count++ }
+                is Int -> { editor.putInt(key, value); count++ }
+                is Long -> { editor.putLong(key, value); count++ }
+                is String -> { editor.putString(key, value); count++ }
+            }
+        }
+        editor.apply()
+        return count
+    }
+
+    private val KNOWN_KEYS: Set<String> = setOf(
+        KEY_SHELL_MODE, KEY_SHOW_HIDDEN, KEY_CONFIRM_DELETE, KEY_SORT_MODE,
+        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_DYNAMIC_COLOR,
+        KEY_SYSTEM_BAR, KEY_THEME_MODE, KEY_ACCENT_PRESET, KEY_CUSTOM_ACCENT, KEY_DENSITY,
+        KEY_FONT_SCALE, KEY_VIEW_MODE, KEY_SHOW_SIZE, KEY_SHOW_DATE, KEY_SHOW_PERMISSIONS,
+        KEY_SHOW_OWNER, KEY_CONFIRM_OVERWRITE, KEY_CONFIRM_CANCEL, KEY_ARCHIVE_OPEN_ACTION,
+        KEY_COMPRESS_FORMAT, KEY_COMPRESS_LEVEL, KEY_COMPRESS_ENCRYPTION, KEY_COMPRESS_SPLIT,
+        KEY_COMPRESS_CHARSET, KEY_SEVEN_Z_METHOD, KEY_COMPRESS_DELETE_AFTER,
+        KEY_SHOW_PARENT_ENTRY, KEY_SHOW_THUMBNAILS, KEY_FAST_SCROLL, KEY_SHOW_TIME,
+        KEY_FOLDER_COLOR, KEY_BACKGROUND_TINT, KEY_FAB_VISIBLE, KEY_FAB_TRANSLUCENT,
+        KEY_ANIMATIONS
+    )
+
+}
+
+enum class ArchiveOpenAction(val label: String) {
+    MENU("メニューを表示"), BROWSE("中身を閲覧"), EXTRACT_HERE("ここに展開")
+}
+
+enum class SevenZMethodChoice(val label: String) {
+    LZMA2("LZMA2(標準)"), LZMA("LZMA"), COPY("無圧縮(Copy)")
 }
 
 enum class SystemBarMode(val label: String) {

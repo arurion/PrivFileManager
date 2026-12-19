@@ -67,6 +67,8 @@ class ArchiveService : Service() {
         val splitBytes = intent?.getLongExtra(EXTRA_SPLIT_BYTES, 0L) ?: 0L
         val formatName = intent?.getStringExtra(EXTRA_FORMAT)
         val onlyEntry = intent?.getStringExtra(EXTRA_ONLY_ENTRY)
+        val sevenZMethod = intent?.getStringExtra(EXTRA_SEVEN_Z_METHOD) ?: "LZMA2"
+        val charsetName = intent?.getStringExtra(EXTRA_CHARSET) ?: "UTF-8"
         val cancelFlag = AtomicBoolean(false)
         synchronized(cancelFlags) { cancelFlags += cancelFlag }
         // 圧縮対象は開始時点で取り出して空にする(後続ジョブとの差し替わり防止)
@@ -78,7 +80,8 @@ class ArchiveService : Service() {
                 mutex.withLock {
                     runJob(
                         action, runAsPackage, sourcePath, destPath, entries, level, deleteAfter,
-                        password, encryption, splitBytes, formatName, onlyEntry, cancelFlag
+                        password, encryption, splitBytes, formatName, onlyEntry, cancelFlag,
+                        sevenZMethod, charsetName
                     )
                 }
             } catch (e: Throwable) {
@@ -131,7 +134,9 @@ class ArchiveService : Service() {
         splitBytes: Long = 0L,
         formatName: String? = null,
         onlyEntry: String? = null,
-        cancelFlag: AtomicBoolean = AtomicBoolean(false)
+        cancelFlag: AtomicBoolean = AtomicBoolean(false),
+        sevenZMethod: String = "LZMA2",
+        charsetName: String = "UTF-8"
     ): Result<Unit> {
         if (destPath.isNullOrBlank()) {
             return Result.failure(IllegalArgumentException("出力先が指定されていません"))
@@ -168,6 +173,8 @@ class ArchiveService : Service() {
                             password = password,
                             encryption = encryption,
                             splitBytes = splitBytes,
+                            sevenZMethod = sevenZMethod,
+                            charsetName = charsetName,
                             isCancelled = { cancelFlag.get() }
                         )
                     )
@@ -268,6 +275,8 @@ class ArchiveService : Service() {
         const val EXTRA_SPLIT_BYTES = "extra_split_bytes"
         const val EXTRA_FORMAT = "extra_format"
         const val EXTRA_ONLY_ENTRY = "extra_only_entry"
+        const val EXTRA_SEVEN_Z_METHOD = "extra_seven_z_method"
+        const val EXTRA_CHARSET = "extra_charset"
 
         const val EXTRA_SUCCESS = "extra_success"
         const val EXTRA_MESSAGE = "extra_message"

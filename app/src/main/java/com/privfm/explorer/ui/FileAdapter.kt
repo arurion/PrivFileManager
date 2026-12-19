@@ -70,7 +70,8 @@ class FileAdapter(
         if (entry.isParentEntry) {
             holder.binding.iconView.setImageResource(R.drawable.ic_folder_up)
             holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(context, R.color.icon_folder)
+                AppPreferences.folderColorPreset?.color
+                    ?: ContextCompat.getColor(context, R.color.icon_folder)
             )
             holder.binding.nameView.text = ".."
             holder.binding.sizeView.text = ""
@@ -91,12 +92,26 @@ class FileAdapter(
         val selected = selectionMode && isSelected(entry)
 
         val (iconRes, tintRes) = iconFor(entry)
-        holder.binding.iconView.setImageResource(iconRes)
-        holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-            if (entry.isDirectory && !AppPreferences.isDefaultAccent)
-                AppPreferences.accentColor
-            else ContextCompat.getColor(context, tintRes)
-        )
+        val thumbnail = if (AppPreferences.showThumbnails && !entry.isDirectory) {
+            thumbnailFor(entry)
+        } else {
+            null
+        }
+        if (thumbnail != null) {
+            holder.binding.iconView.setImageBitmap(thumbnail)
+            holder.binding.iconView.imageTintList = null
+        } else {
+            holder.binding.iconView.setImageResource(iconRes)
+            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
+                when {
+                    entry.isDirectory && AppPreferences.folderColorPreset != null ->
+                        AppPreferences.folderColorPreset!!.color
+                    entry.isDirectory && !AppPreferences.isDefaultAccent ->
+                        AppPreferences.accentColor
+                    else -> ContextCompat.getColor(context, tintRes)
+                }
+            )
+        }
         holder.binding.selectedBadge.visibility =
             if (selected) android.view.View.VISIBLE else android.view.View.GONE
         holder.binding.selectedBadge.imageTintList = ColorStateList.valueOf(
@@ -114,8 +129,10 @@ class FileAdapter(
         // 日時・権限・所有者は表示項目設定でオンにした分だけ名前の下に出す
         val meta = mutableListOf<String>()
         if (AppPreferences.showDate && entry.lastModifiedMillis > 0) {
-            meta += SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.ROOT)
-                .format(Date(entry.lastModifiedMillis))
+            meta += SimpleDateFormat(
+                if (AppPreferences.showTime) "yyyy/MM/dd HH:mm" else "yyyy/MM/dd",
+                Locale.ROOT
+            ).format(Date(entry.lastModifiedMillis))
         }
         if (AppPreferences.showPermissions && entry.permissions.isNotEmpty()) {
             meta += entry.permissions
@@ -151,6 +168,36 @@ class FileAdapter(
     }
 
     override fun getItemCount(): Int = items.size
+
+    /**
+     * 画像サムネイル。直接読めるファイルだけを小さくデコードし、読めなければ
+     * nullを返してアイコン表示へ戻す。特権経由の読み取りは一覧を重くするため行わない。
+     */
+    private fun thumbnailFor(entry: FileEntry): android.graphics.Bitmap? {
+        val lower = entry.name.lowercase(Locale.ROOT)
+        if (!listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp").any { lower.endsWith(it) }) {
+            return null
+        }
+        thumbnailCache[entry.path]?.let { return it }
+        val file = java.io.File(entry.path)
+        if (!file.canRead() || file.length() > 32L * 1024 * 1024) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(entry.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 128 || bounds.outHeight / sample > 128) sample *= 2
+        val bitmap = android.graphics.BitmapFactory.decodeFile(
+            entry.path,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        if (thumbnailCache.size > 64) thumbnailCache.clear()
+        thumbnailCache[entry.path] = bitmap
+        return bitmap
+    }
+
+    companion object {
+        private val thumbnailCache = mutableMapOf<String, android.graphics.Bitmap>()
+    }
 
     /**
      * 密度・文字サイズ・一覧/グリッドのカスタマイズを反映する。

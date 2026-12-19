@@ -63,6 +63,10 @@ object ArchiveUtil {
         val encryption: Encryption = Encryption.NONE,
         /** 0なら分割しない。正なら destPath.001, .002 … へ分割する */
         val splitBytes: Long = 0L,
+        /** 7zの圧縮方式名(LZMA2/LZMA/COPY)。レベル0では常にCOPY */
+        val sevenZMethod: String = "LZMA2",
+        /** アーカイブ内ファイル名の文字コード(ZIP/TAR作成時) */
+        val charsetName: String = "UTF-8",
         val isCancelled: () -> Boolean = { false }
     )
 
@@ -158,7 +162,11 @@ object ArchiveUtil {
                 Format.ZIP -> {
                     val buffer = ByteArrayOutputStream()
                     if (options.encryption == Encryption.NONE) {
-                        ZipOutputStream(buffer).apply {
+                        ZipOutputStream(
+                            buffer,
+                            runCatching { java.nio.charset.Charset.forName(options.charsetName) }
+                                .getOrDefault(java.nio.charset.StandardCharsets.UTF_8)
+                        ).apply {
                             if (options.level in 0..9) setLevel(options.level)
                         }.use { zos ->
                             for (entry in entries) {
@@ -182,7 +190,12 @@ object ArchiveUtil {
                         seven.setContentMethods(
                             listOf(
                                 SevenZMethodConfiguration(
-                                    if (options.level == 0) SevenZMethod.COPY else SevenZMethod.LZMA2
+                                    when {
+                                        options.level == 0 -> SevenZMethod.COPY
+                                        options.sevenZMethod == "LZMA" -> SevenZMethod.LZMA
+                                        options.sevenZMethod == "COPY" -> SevenZMethod.COPY
+                                        else -> SevenZMethod.LZMA2
+                                    }
                                 )
                             )
                         )
@@ -209,7 +222,7 @@ object ArchiveUtil {
                         )
                         else -> buffer
                     }
-                    TarArchiveOutputStream(out).use { tos ->
+                    TarArchiveOutputStream(out, options.charsetName).use { tos ->
                         for (entry in entries) {
                             addToTar(fs, tos, entry, entry.name, state)
                             state.topLevelDone++
