@@ -11,6 +11,10 @@ import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ItemFileBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
+import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.ViewMode
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -61,6 +65,7 @@ class FileAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
         val context = holder.itemView.context
+        applyAppearance(holder)
 
         if (entry.isParentEntry) {
             holder.binding.iconView.setImageResource(R.drawable.ic_folder_up)
@@ -69,6 +74,7 @@ class FileAdapter(
             )
             holder.binding.nameView.text = ".."
             holder.binding.sizeView.text = ""
+            holder.binding.metaView.visibility = android.view.View.GONE
             holder.binding.selectedBadge.visibility = android.view.View.GONE
             holder.itemView.background = null
             holder.itemView.isSelected = false
@@ -87,18 +93,40 @@ class FileAdapter(
         val (iconRes, tintRes) = iconFor(entry)
         holder.binding.iconView.setImageResource(iconRes)
         holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(context, tintRes)
+            if (entry.isDirectory && !AppPreferences.isDefaultAccent)
+                AppPreferences.accentColor
+            else ContextCompat.getColor(context, tintRes)
         )
         holder.binding.selectedBadge.visibility =
             if (selected) android.view.View.VISIBLE else android.view.View.GONE
         holder.binding.selectedBadge.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(context, R.color.chrome_tint)
+            if (AppPreferences.isDefaultAccent)
+                ContextCompat.getColor(context, R.color.chrome_tint)
+            else AppPreferences.accentColor
         )
 
         holder.binding.nameView.text = entry.name
-        // サイズだけを右下に小さく出す。フォルダは <DIR>。日時・権限は出さない
+        // サイズは右下に小さく出す。フォルダは <DIR>。表示項目設定で消せる
+        holder.binding.sizeView.visibility =
+            if (AppPreferences.showSize) android.view.View.VISIBLE else android.view.View.GONE
         holder.binding.sizeView.text =
             if (entry.isDirectory) "<DIR>" else humanReadableSize(entry.sizeBytes)
+        // 日時・権限・所有者は表示項目設定でオンにした分だけ名前の下に出す
+        val meta = mutableListOf<String>()
+        if (AppPreferences.showDate && entry.lastModifiedMillis > 0) {
+            meta += SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.ROOT)
+                .format(Date(entry.lastModifiedMillis))
+        }
+        if (AppPreferences.showPermissions && entry.permissions.isNotEmpty()) {
+            meta += entry.permissions
+        }
+        if (AppPreferences.showOwner && entry.owner.isNotEmpty()) {
+            meta += if (entry.group.isNotEmpty()) "${entry.owner}:${entry.group}" else entry.owner
+        }
+        holder.binding.metaView.text = meta.joinToString("  ")
+        holder.binding.metaView.visibility =
+            if (meta.isEmpty() || AppPreferences.viewMode == ViewMode.GRID)
+                android.view.View.GONE else android.view.View.VISIBLE
 
         holder.itemView.setBackgroundResource(
             if (selected) R.drawable.bg_selected_row else 0
@@ -123,6 +151,57 @@ class FileAdapter(
     }
 
     override fun getItemCount(): Int = items.size
+
+    /**
+     * 密度・文字サイズ・一覧/グリッドのカスタマイズを反映する。
+     * 既定値(標準72dp・名前17sp・一覧)では従来の見た目と同一になる。
+     * ViewHolderは再利用されるため、毎回すべての寸法を明示的に戻す。
+     */
+    private fun applyAppearance(holder: VH) {
+        val density = holder.itemView.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val grid = AppPreferences.viewMode == ViewMode.GRID
+        val b = holder.binding
+        b.root.layoutParams = (b.root.layoutParams ?: RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )).apply {
+            height = dp(if (grid) 124 else AppPreferences.listDensity.rowHeightDp)
+        }
+        b.nameView.textSize = AppPreferences.listFontScale.nameSp
+        b.sizeView.textSize = AppPreferences.listFontScale.metaSp
+        b.metaView.textSize = AppPreferences.listFontScale.metaSp
+        val iconParams = b.iconTapArea.layoutParams as android.widget.FrameLayout.LayoutParams
+        val iconViewParams = b.iconView.layoutParams as android.widget.FrameLayout.LayoutParams
+        val nameParams = b.nameView.layoutParams as android.widget.FrameLayout.LayoutParams
+        val sizeParams = b.sizeView.layoutParams as android.widget.FrameLayout.LayoutParams
+        if (grid) {
+            iconParams.width = ViewGroup.LayoutParams.MATCH_PARENT
+            iconViewParams.gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            iconViewParams.topMargin = dp(10)
+            nameParams.marginStart = dp(6)
+            nameParams.marginEnd = dp(6)
+            nameParams.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+            nameParams.bottomMargin = dp(22)
+            b.nameView.gravity = android.view.Gravity.CENTER
+            sizeParams.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+            sizeParams.marginEnd = 0
+        } else {
+            iconParams.width = dp(68)
+            iconViewParams.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            iconViewParams.topMargin = 0
+            nameParams.marginStart = dp(72)
+            nameParams.marginEnd = dp(8)
+            nameParams.gravity = android.view.Gravity.CENTER_VERTICAL
+            nameParams.bottomMargin = 0
+            b.nameView.gravity = android.view.Gravity.START
+            sizeParams.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+            sizeParams.marginEnd = dp(6)
+        }
+        b.iconTapArea.layoutParams = iconParams
+        b.iconView.layoutParams = iconViewParams
+        b.nameView.layoutParams = nameParams
+        b.sizeView.layoutParams = sizeParams
+    }
 
     private fun iconFor(entry: FileEntry): Pair<Int, Int> {
         if (entry.isSymlink) return R.drawable.ic_symlink to R.color.icon_generic

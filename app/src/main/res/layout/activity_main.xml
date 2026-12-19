@@ -13,7 +13,7 @@
 
         <!-- ヘッダー: 左端に戻る矢印、現在のフォルダ名(件数付き)を大きく、
              下に親パス、タイトル領域右下にストレージ切替の小さい三角。
-             右側は検索/グリッド/オーバーフローの3つ(メニュー側で構成)。
+             右側は検索/グリッド/ハンバーガーの3つ(メニュー側で構成)。
              現在名+親パスの2行で現在地を示し、直下の小さいパンくずで祖先へ跳べる -->
         <LinearLayout
             android:id="@+id/headerPanel"
@@ -198,12 +198,13 @@
 
     </LinearLayout>
 
-    <!-- クイックアクセス用のナビゲーションドロワー。メニュー項目はコードから動的に組み立てる -->
+    <!-- 右メニュー: 右上のハンバーガーから右端より出る。
+         旧オーバーフロー操作とクイックアクセスを集約。項目はコードから動的に組み立てる -->
     <com.google.android.material.navigation.NavigationView
         android:id="@+id/navigationView"
         android:layout_width="300dp"
         android:layout_height="match_parent"
-        android:layout_gravity="start"
+        android:layout_gravity="end"
         android:background="@drawable/bg_drawer_glass"
         app:headerLayout="@layout/nav_header_main"
         app:itemTextColor="@color/text_primary"

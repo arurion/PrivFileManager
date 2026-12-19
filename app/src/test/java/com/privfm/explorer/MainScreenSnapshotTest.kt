@@ -10,7 +10,9 @@ import com.android.resources.NightMode
 import com.privfm.explorer.databinding.ActivityMainBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.ui.Breadcrumb
+import com.privfm.explorer.fs.SortMode
 import com.privfm.explorer.ui.FileAdapter
+import com.privfm.explorer.ui.ViewSortPanel
 import com.privfm.explorer.util.AppPreferences
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +123,52 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
                 breadcrumbPath = "/storage/emulated/0/Android/data/com.example.verylongpackagename/files/documents/2026/12/backup"
             )
         )
+    }
+
+    @Test fun rightMenu() {
+        val root = screen("0 (9)", "/storage/emulated", sampleEntries())
+        val binding = ActivityMainBinding.bind(root)
+        // 右メニューの中身を実物と同じ構成で組み立てる
+        val menu = binding.navigationView.menu
+        val ops = menu.addSubMenu("操作")
+        listOf("新規フォルダ", "新規ファイル", "貼り付け", "複数選択", "Shizuku権限を要求", "Root確認")
+            .forEach { ops.add(it) }
+        val places = menu.addSubMenu("よく使う場所")
+        listOf("内部ストレージ", "Download", "Android/data", "デバイスのルート (/)", "/system", "/data")
+            .forEach { places.add(it).setIcon(R.drawable.ic_folder) }
+        menu.add("＋ 外部ストレージを追加").setIcon(R.drawable.ic_add)
+        val tools = menu.addSubMenu("ツール")
+        tools.add("パスを指定して移動").setIcon(R.drawable.ic_path)
+        tools.add("設定").setIcon(R.drawable.ic_settings)
+        binding.drawerLayout.openDrawer(binding.navigationView, false)
+        paparazzi.snapshot(root)
+    }
+
+    @Test fun viewPanel() {
+        val root = screen("0 (9)", "/storage/emulated", sampleEntries())
+        val panel = ViewSortPanel.build(
+            context = paparazzi.context,
+            sortMode = SortMode.NAME,
+            sortAscending = true,
+            onHiddenChanged = {},
+            onSortChanged = { _, _ -> },
+            onViewModeChanged = {}
+        )
+        val density = paparazzi.context.resources.displayMetrics.density
+        val wrapper = android.widget.FrameLayout(paparazzi.context)
+        wrapper.addView(root)
+        wrapper.addView(
+            panel,
+            android.widget.FrameLayout.LayoutParams(
+                (340 * density).toInt(),
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = (108 * density).toInt()
+                marginEnd = (8 * density).toInt()
+            }
+        )
+        paparazzi.snapshot(wrapper)
     }
 
     @Test fun empty() {

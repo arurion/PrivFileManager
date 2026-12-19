@@ -14,7 +14,13 @@ import com.privfm.explorer.shell.ShellManager
 import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.GlassTheme
+import com.privfm.explorer.util.AccentPreset
+import com.privfm.explorer.util.ListDensity
+import com.privfm.explorer.util.ListFontScale
 import com.privfm.explorer.util.SystemBarMode
+import com.privfm.explorer.util.ThemeMode
+import com.privfm.explorer.util.ViewMode
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -142,7 +148,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "アプリ再起動後に反映されます", Toast.LENGTH_SHORT).show()
         }
 
-        buildSystemBarSetting()
+        buildAppearanceSettings()
 
         binding.clearBookmarksButton.setOnClickListener {
             AppPreferences.clearSafBookmarks()
@@ -151,11 +157,89 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** システムバー調光の手動上書き(5.8.0機能)。5.5.0の設定画面構成のまま1行だけ足す */
-    private fun buildSystemBarSetting() {
+    /**
+     * 外観カスタマイズ(テーマ/テーマカラー/密度/文字サイズ/表示形式/表示項目)と
+     * システムバー調光。5.6.0で入れて5.5.1で戻したものを、構造は5.5.3のまま復活。
+     * 既定値は現行の見た目と同一で、保存済み設定があればそれを引き継ぐ。
+     */
+    private fun buildAppearanceSettings() {
         val container = binding.appearanceContainer
         container.removeAllViews()
-        val row = LinearLayout(this).apply {
+        fun heading(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, (16 * resources.displayMetrics.density).toInt(), 0, 0)
+        }
+        fun <T> choiceRow(
+            label: String,
+            entries: List<T>,
+            labelOf: (T) -> String,
+            current: () -> T,
+            onPick: (T) -> Unit
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = (52 * resources.displayMetrics.density).toInt()
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    MaterialAlertDialogBuilder(this@SettingsActivity)
+                        .setTitle(label)
+                        .setSingleChoiceItems(
+                            entries.map(labelOf).toTypedArray(),
+                            entries.indexOf(current()).coerceAtLeast(0)
+                        ) { dialog, which ->
+                            dialog.dismiss()
+                            onPick(entries[which])
+                            buildAppearanceSettings()
+                        }
+                        .setNegativeButton("キャンセル", null)
+                        .show()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = labelOf(current())
+                textSize = 14f
+                alpha = 0.75f
+            })
+            container.addView(row)
+        }
+        fun switchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+            container.addView(MaterialSwitch(this).apply {
+                text = label
+                isChecked = checked
+                setOnCheckedChangeListener { _, value -> onChange(value) }
+            })
+        }
+
+        container.addView(heading("テーマ"))
+        choiceRow("テーマ", ThemeMode.entries, { it.label }, { AppPreferences.themeMode }) { picked ->
+            AppPreferences.themeMode = picked
+            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
+                when (picked) {
+                    ThemeMode.SYSTEM ->
+                        androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                    ThemeMode.LIGHT -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+                    ThemeMode.DARK -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                }
+            )
+        }
+        choiceRow(
+            "テーマカラー", AccentPreset.entries, { it.label }, { AppPreferences.accentPreset }
+        ) { picked ->
+            AppPreferences.accentPreset = picked
+            AppPreferences.customAccentColor = 0
+        }
+        // カスタム色は16進入力。空で確定するとプリセットへ戻る
+        val customRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             minimumHeight = (52 * resources.displayMetrics.density).toInt()
@@ -163,32 +247,83 @@ class SettingsActivity : AppCompatActivity() {
             isFocusable = true
             setBackgroundResource(android.R.drawable.list_selector_background)
             setOnClickListener {
+                val input = android.widget.EditText(this@SettingsActivity).apply {
+                    hint = "#RRGGBB"
+                    if (AppPreferences.customAccentColor != 0) {
+                        setText(String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF))
+                    }
+                }
                 MaterialAlertDialogBuilder(this@SettingsActivity)
-                    .setTitle("システムバーのアイコン")
-                    .setSingleChoiceItems(
-                        SystemBarMode.entries.map { it.label }.toTypedArray(),
-                        SystemBarMode.entries.indexOf(AppPreferences.systemBarMode)
-                    ) { dialog, which ->
-                        dialog.dismiss()
-                        AppPreferences.systemBarMode = SystemBarMode.entries[which]
-                        GlassTheme.apply(this@SettingsActivity)
-                        buildSystemBarSetting()
+                    .setTitle("カスタムテーマカラー")
+                    .setMessage("16進カラーコードを入力してください。空で確定すると固定色に戻ります。")
+                    .setView(input)
+                    .setPositiveButton("適用") { _, _ ->
+                        val text = input.text.toString().trim()
+                        if (text.isEmpty()) {
+                            AppPreferences.customAccentColor = 0
+                        } else {
+                            try {
+                                AppPreferences.customAccentColor =
+                                    android.graphics.Color.parseColor(
+                                        if (text.startsWith("#")) text else "#$text"
+                                    )
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    this@SettingsActivity,
+                                    "カラーコードが不正です",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        buildAppearanceSettings()
                     }
                     .setNegativeButton("キャンセル", null)
                     .show()
             }
         }
-        row.addView(TextView(this).apply {
-            text = "システムバーのアイコン"
+        customRow.addView(TextView(this).apply {
+            text = "カスタムテーマカラー"
             textSize = 15f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        row.addView(TextView(this).apply {
-            text = AppPreferences.systemBarMode.label
+        customRow.addView(TextView(this).apply {
+            text = if (AppPreferences.customAccentColor != 0)
+                String.format("#%06X", AppPreferences.customAccentColor and 0xFFFFFF)
+            else "未設定"
             textSize = 14f
             alpha = 0.75f
         })
-        container.addView(row)
+        container.addView(customRow)
+
+        container.addView(heading("一覧"))
+        choiceRow("表示形式", ViewMode.entries, { it.label }, { AppPreferences.viewMode }) { picked ->
+            AppPreferences.viewMode = picked
+        }
+        choiceRow("密度", ListDensity.entries, { it.label }, { AppPreferences.listDensity }) { picked ->
+            AppPreferences.listDensity = picked
+        }
+        choiceRow(
+            "文字サイズ", ListFontScale.entries, { it.label }, { AppPreferences.listFontScale }
+        ) { picked ->
+            AppPreferences.listFontScale = picked
+        }
+        switchRow("サイズを表示", AppPreferences.showSize) { AppPreferences.showSize = it }
+        switchRow("日時を表示", AppPreferences.showDate) { AppPreferences.showDate = it }
+        switchRow("権限を表示", AppPreferences.showPermissions) {
+            AppPreferences.showPermissions = it
+        }
+        switchRow("所有者を表示", AppPreferences.showOwner) { AppPreferences.showOwner = it }
+
+        container.addView(heading("システムバー"))
+        choiceRow(
+            "システムバーのアイコン",
+            SystemBarMode.entries,
+            { it.label },
+            { AppPreferences.systemBarMode }
+        ) { picked ->
+            AppPreferences.systemBarMode = picked
+            GlassTheme.apply(this@SettingsActivity)
+        }
     }
 
     private fun updateAdbGroupVisibility(mode: ShellMode) {

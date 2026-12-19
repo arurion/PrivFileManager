@@ -3,7 +3,9 @@ package com.privfm.explorer
 
 import android.app.Application
 import com.google.android.material.color.DynamicColors
+import androidx.appcompat.app.AppCompatDelegate
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.ThemeMode
 import com.privfm.explorer.shell.ShellManager
 import rikka.shizuku.Shizuku
 
@@ -14,6 +16,13 @@ class PrivFmApplication : Application() {
 
         AppPreferences.init(this)
         ShellManager.init(this)
+        AppCompatDelegate.setDefaultNightMode(
+            when (AppPreferences.themeMode) {
+                ThemeMode.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                ThemeMode.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+                ThemeMode.DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            }
+        )
 
         // Dynamic Color(Material You)は設定で有効化した場合のみ適用する。
         // 既定はtinted-glassの固定トークンで、枠・本体・選択色が単一ティントから

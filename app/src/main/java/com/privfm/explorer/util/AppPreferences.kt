@@ -29,6 +29,18 @@ object AppPreferences {
     private const val KEY_GLASS_EFFECT = "glass_effect"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_SYSTEM_BAR = "system_bar_mode"
+    // 外観カスタマイズ(5.6.0で入れて5.5.1で戻したものを、構造はそのままに復活)。
+    // キー名は当時のままなので、保存済み設定があればそのまま引き継ぐ
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_ACCENT_PRESET = "accent_preset"
+    private const val KEY_CUSTOM_ACCENT = "custom_accent_color"
+    private const val KEY_DENSITY = "list_density"
+    private const val KEY_FONT_SCALE = "list_font_scale"
+    private const val KEY_VIEW_MODE = "view_mode"
+    private const val KEY_SHOW_SIZE = "show_size"
+    private const val KEY_SHOW_DATE = "show_date"
+    private const val KEY_SHOW_PERMISSIONS = "show_permissions"
+    private const val KEY_SHOW_OWNER = "show_owner"
 
     private var prefsOrNull: SharedPreferences? = null
     private var initialized = false
@@ -163,6 +175,58 @@ object AppPreferences {
         set(value) = prefs.edit().putInt(KEY_ADB_PORT, value).apply()
 
     /** システムバーアイコンの明暗(5.8.0)。自動は背景輝度(テーマの明暗)で決める */
+    var themeMode: ThemeMode
+        get() = ThemeMode.entries.find { it.name == safeString(KEY_THEME_MODE, null) } ?: ThemeMode.SYSTEM
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+
+    var accentPreset: AccentPreset
+        get() = AccentPreset.entries.find { it.name == safeString(KEY_ACCENT_PRESET, null) }
+            ?: AccentPreset.BLUE
+        set(value) = prefs.edit().putString(KEY_ACCENT_PRESET, value.name).apply()
+
+    /** カスタムアクセント色(ARGB)。0なら未設定でプリセットを使う */
+    var customAccentColor: Int
+        get() = safeInt(KEY_CUSTOM_ACCENT, 0)
+        set(value) = prefs.edit().putInt(KEY_CUSTOM_ACCENT, value).apply()
+
+    /** 現在のアクセント色。カスタムがあればそれ、無ければプリセット */
+    val accentColor: Int
+        get() = if (customAccentColor != 0) customAccentColor else accentPreset.color
+
+    /** 既定(青・カスタムなし)かどうか。既定ではテーマの色をそのまま使う */
+    val isDefaultAccent: Boolean
+        get() = customAccentColor == 0 && accentPreset == AccentPreset.BLUE
+
+    var listDensity: ListDensity
+        get() = ListDensity.entries.find { it.name == safeString(KEY_DENSITY, null) }
+            ?: ListDensity.STANDARD
+        set(value) = prefs.edit().putString(KEY_DENSITY, value.name).apply()
+
+    var listFontScale: ListFontScale
+        get() = ListFontScale.entries.find { it.name == safeString(KEY_FONT_SCALE, null) }
+            ?: ListFontScale.NORMAL
+        set(value) = prefs.edit().putString(KEY_FONT_SCALE, value.name).apply()
+
+    var viewMode: ViewMode
+        get() = ViewMode.entries.find { it.name == safeString(KEY_VIEW_MODE, null) } ?: ViewMode.LIST
+        set(value) = prefs.edit().putString(KEY_VIEW_MODE, value.name).apply()
+
+    var showSize: Boolean
+        get() = safeBoolean(KEY_SHOW_SIZE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_SIZE, value).apply()
+
+    var showDate: Boolean
+        get() = safeBoolean(KEY_SHOW_DATE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_DATE, value).apply()
+
+    var showPermissions: Boolean
+        get() = safeBoolean(KEY_SHOW_PERMISSIONS, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_PERMISSIONS, value).apply()
+
+    var showOwner: Boolean
+        get() = safeBoolean(KEY_SHOW_OWNER, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_OWNER, value).apply()
+
     var systemBarMode: SystemBarMode
         get() = SystemBarMode.entries.find { it.name == safeString(KEY_SYSTEM_BAR, null) }
             ?: SystemBarMode.AUTO
@@ -173,4 +237,33 @@ enum class SystemBarMode(val label: String) {
     AUTO("自動(背景に合わせる)"),
     DARK_ICONS("暗色アイコン(明るい背景用)"),
     LIGHT_ICONS("明色アイコン(暗い背景用)")
+}
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("システム"), LIGHT("ライト"), DARK("ダーク")
+}
+
+enum class AccentPreset(val label: String, val color: Int) {
+    BLUE("青", 0xFF1F6FEB.toInt()),
+    TEAL("ティール", 0xFF0E7C86.toInt()),
+    GREEN("緑", 0xFF1E7A3C.toInt()),
+    ORANGE("オレンジ", 0xFFB45F06.toInt()),
+    RED("赤", 0xFFB4233A.toInt()),
+    PURPLE("紫", 0xFF6D4AC8.toInt()),
+    PINK("ピンク", 0xFFC2437B.toInt()),
+    GRAY("グレー", 0xFF4B5563.toInt())
+}
+
+/** 一覧行の高さ。既定の標準は現行の72dp */
+enum class ListDensity(val label: String, val rowHeightDp: Int) {
+    COMPACT("コンパクト", 56), STANDARD("標準", 72), SPACIOUS("ゆったり", 88)
+}
+
+/** 一覧の文字サイズ。既定の標準は現行の名前17sp */
+enum class ListFontScale(val label: String, val nameSp: Float, val metaSp: Float) {
+    SMALL("小", 15f, 10f), NORMAL("標準", 17f, 11f), LARGE("大", 19f, 12f)
+}
+
+enum class ViewMode(val label: String) {
+    LIST("一覧"), GRID("グリッド")
 }

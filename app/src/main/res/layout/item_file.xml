@@ -45,6 +45,20 @@
         android:maxLines="1"
         android:ellipsize="end" />
 
+    <!-- 日時・権限・所有者(表示項目設定でオンにしたときだけ、名前の下に小さく) -->
+    <TextView
+        android:id="@+id/metaView"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="72dp"
+        android:layout_marginBottom="4dp"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:visibility="gone" />
+
     <!-- サイズは右下に小さく。フォルダは <DIR> -->
     <TextView
         android:id="@+id/sizeView"

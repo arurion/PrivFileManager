@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.privfm.explorer.R
@@ -32,6 +33,7 @@ import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ExternalOpener
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.SafPathResolver
+import com.privfm.explorer.util.ViewMode
 import com.privfm.explorer.util.TermuxIntegration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -120,8 +122,7 @@ class MainActivity : AppCompatActivity() {
         binding.drawerLayout.setScrimColor(getColor(R.color.scrim))
         setSupportActionBar(binding.toolbar)
         // ヘッダー左端は戻る矢印(親階層へ)。タイトル領域(フォルダ名+親パス、
-        // 右下の三角)はストレージ切替。クイックアクセスのドロワーは左端スワイプと
-        // ルートでの戻る矢印から開く。選択モード中のみ×に切り替わる。
+        // 右下の三角)はストレージ切替。メニューは右上のハンバーガーから右メニューとして開く。選択モード中のみ×に切り替わる。
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setDisplayShowTitleEnabled(false)
         supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_arrow_back)
@@ -191,11 +192,12 @@ class MainActivity : AppCompatActivity() {
             onToggleSelect = { entry -> toggleSelection(entry) }
         )
         binding.fileListView.adapter = adapter
-        binding.fileListView.layoutManager = LinearLayoutManager(this)
+        applyViewMode()
+        applyAccentColor()
 
         setupNavigationDrawer()
 
-        // ピッカー経由ではドロワーの特権導線を出さない(選択に必要な範囲に絞る)
+        // ピッカー経由では右メニューの特権導線を出さない(選択に必要な範囲に絞る)
         if (isPickMode || isCreateDocumentMode) {
             binding.drawerLayout.setDrawerLockMode(
                 androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED
@@ -322,6 +324,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         GlassTheme.apply(this)
         if (::adapter.isInitialized) {
+            applyViewMode()
+            applyAccentColor()
             adapter.notifyDataSetChanged()
             invalidateOptionsMenu()
         }
@@ -357,16 +361,10 @@ class MainActivity : AppCompatActivity() {
         menuInflater.inflate(if (selectionMode) R.menu.menu_selection else R.menu.menu_main, menu)
         if (isPickMode || isCreateDocumentMode) {
             // ピッカー経由では作成・貼り付け・特権要求などの操作を出さない
-            listOf(
-                R.id.action_new_folder, R.id.action_new_file, R.id.action_paste,
-                R.id.action_request_shizuku, R.id.action_root_check
-            ).forEach { menu.findItem(it)?.isVisible = false }
-            if (!allowMultiplePick) {
-                menu.findItem(R.id.action_selection_mode)?.isVisible = false
-            }
+            // 右メニュー自体をロックしているので、トリガーのハンバーガーも出さない
+            menu.findItem(R.id.action_menu)?.isVisible = false
         }
         if (!selectionMode) {
-            menu.findItem(R.id.action_paste)?.isEnabled = !ClipboardHolder.isEmpty()
             val searchItem = menu.findItem(R.id.action_search)
             searchMenuItem = searchItem
             val searchView = searchItem?.actionView as? SearchView
@@ -407,45 +405,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
         return when (item.itemId) {
-            R.id.action_request_shizuku -> {
-                if (!Shizuku.pingBinder()) {
-                    Toast.makeText(this, "Shizukuが起動していません。Shizukuアプリから開始してください", Toast.LENGTH_LONG).show()
-                } else if (!ShizukuShell.isAvailable() && Shizuku.shouldShowRequestPermissionRationale()) {
-                    Toast.makeText(this, "Shizuku側の設定画面から手動で権限を許可してください", Toast.LENGTH_LONG).show()
-                } else {
-                    ShizukuShell.requestPermission(REQ_SHIZUKU)
-                }
-                true
-            }
-            R.id.action_root_check -> {
-                RootShell.invalidate()
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val available = RootShell.isAvailable()
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, if (available) "Root権限を検出しました" else "Rootは利用できません", Toast.LENGTH_SHORT).show()
-                        refreshStatusBar()
-                    }
-                }
-                true
-            }
-            R.id.action_quick_access -> {
+            R.id.action_menu -> {
+                // 右上のハンバーガーから右メニューを開く(トリガーと出現方向の一致)
+                rebuildNavigationDrawerMenu()
                 binding.drawerLayout.openDrawer(binding.navigationView); true
             }
-            R.id.action_sort -> { showSortDialog(); true }
             R.id.action_view_sort -> { showViewSortPanel(); true }
-            R.id.action_new_folder -> { showCreateDialog(isDirectory = true); true }
-            R.id.action_new_file -> { showCreateDialog(isDirectory = false); true }
-            R.id.action_paste -> { pasteClipboard(); true }
-            R.id.action_selection_mode -> { setSelectionMode(true); true }
             R.id.action_delete_selected -> { confirmDeleteSelected(); true }
-            R.id.action_selection_more -> { showSelectionMoreMenu(); true }
             android.R.id.home -> {
                 when {
                     selectionMode -> setSelectionMode(false)
                     isPickMode || isCreateDocumentMode -> handleBack()
                     parentDirectoryPath() != null -> navigateUp()
-                    // ルートでは戻る先がないため、左端のドロワー(クイックアクセス)を開く
-                    else -> binding.drawerLayout.openDrawer(binding.navigationView)
+                    // ルートでは戻る先がない。メニューは右上のハンバーガーに一本化したので
+                    // ここでは何もしない(左から出す導線は作らない)
+                    else -> Unit
                 }
                 true
             }
@@ -453,6 +427,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun requestShizukuPermission() {
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Shizukuが起動していません。Shizukuアプリから開始してください", Toast.LENGTH_LONG).show()
+        } else if (!ShizukuShell.isAvailable() && Shizuku.shouldShowRequestPermissionRationale()) {
+            Toast.makeText(this, "Shizuku側の設定画面から手動で権限を許可してください", Toast.LENGTH_LONG).show()
+        } else {
+            ShizukuShell.requestPermission(REQ_SHIZUKU)
+        }
+    }
+
+    private fun checkRoot() {
+        RootShell.invalidate()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val available = RootShell.isAvailable()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@MainActivity, if (available) "Root権限を検出しました" else "Rootは利用できません", Toast.LENGTH_SHORT).show()
+                refreshStatusBar()
+            }
+        }
+    }
 
     private fun refreshStatusBar() {
         // 初期表示はキャッシュ判定で即出し、正確な判定はバックグラウンドで行う
@@ -587,67 +582,60 @@ class MainActivity : AppCompatActivity() {
 
     // ---- ソート ----
 
-    private fun showSortDialog() {
-        val modes = SortMode.values()
-        val labels = modes.map { it.label + if (it == sortMode) (if (sortAscending) " ▲" else " ▼") else "" }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.action_sort))
-            .setItems(labels) { _, which ->
-                val picked = modes[which]
-                sortAscending = if (picked == sortMode) !sortAscending else true
-                sortMode = picked
-                AppPreferences.sortMode = sortMode
-                AppPreferences.sortAscending = sortAscending
-                applyFilterAndSort()
-            }
-            .show()
-    }
-
-
-    /** 表示＆ソート統合パネル。操作は即時反映し、パネルは閉じない */
+    /**
+     * 表示＆ソート統合パネル。トリガーはヘッダー右側のレイアウトボタンなので、
+     * 出現も上側(ボタン直下のポップオーバー)に合わせる。
+     * 以前は下から出るシートで「上を押したのに下から出てくる」不一致があった。
+     */
     private fun showViewSortPanel() {
-        val sheet = BottomSheetDialog(this)
-        val layout = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 48)
-        }
-        fun heading(text: String) = android.widget.TextView(this).apply {
-            this.text = text; textSize = 15f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, 24, 0, 8)
-        }
-        fun choiceRow(labels: List<String>, selected: () -> Int, onPick: (Int) -> Unit) {
-            val group = android.widget.RadioGroup(this).apply {
-                orientation = android.widget.RadioGroup.HORIZONTAL
-            }
-            labels.forEachIndexed { index, label ->
-                group.addView(android.widget.RadioButton(this).apply {
-                    text = label; id = index + 1; isChecked = index == selected()
-                })
-            }
-            group.setOnCheckedChangeListener { _, checkedId -> onPick(checkedId - 1) }
-            layout.addView(group)
-        }
-        layout.addView(
-            com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-                text = "隠しファイルを表示"; isChecked = AppPreferences.showHiddenFiles
-                setOnCheckedChangeListener { _, checked ->
-                    AppPreferences.showHiddenFiles = checked; applyFilterAndSort()
-                }
+        val content = ViewSortPanel.build(
+            context = this,
+            sortMode = sortMode,
+            sortAscending = sortAscending,
+            onHiddenChanged = { applyFilterAndSort() },
+            onSortChanged = { mode, ascending ->
+                sortMode = mode
+                sortAscending = ascending
+                AppPreferences.sortMode = mode
+                AppPreferences.sortAscending = ascending
+                applyFilterAndSort()
+            },
+            onViewModeChanged = {
+                applyViewMode()
+                adapter.notifyDataSetChanged()
             }
         )
-        layout.addView(heading("並び順"))
-        val sortModes = listOf(SortMode.NAME, SortMode.SIZE, SortMode.DATE_MODIFIED, SortMode.TYPE)
-        choiceRow(sortModes.map { it.label }, { sortModes.indexOf(sortMode).coerceAtLeast(0) }) { picked ->
-            sortMode = sortModes[picked]; AppPreferences.sortMode = sortMode
-            applyFilterAndSort()
+        val width = (340 * resources.displayMetrics.density).toInt()
+        val popup = android.widget.PopupWindow(
+            content, width,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true
+        ).apply {
+            elevation = 12 * resources.displayMetrics.density
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+            isOutsideTouchable = true
         }
-        choiceRow(listOf("昇順", "降順"), { if (sortAscending) 0 else 1 }) { picked ->
-            sortAscending = picked == 0; AppPreferences.sortAscending = sortAscending
-            applyFilterAndSort()
+        // ボタン直下・右寄せで出す。アンカーはツールバー全体とし、
+        // 右端に寄せることでトリガーボタンの下に来るようにする
+        popup.showAsDropDown(
+            binding.toolbar,
+            binding.toolbar.width - width - (8 * resources.displayMetrics.density).toInt(),
+            0
+        )
+    }
+
+    /** 一覧/グリッドの表示形式を反映する */
+    private fun applyViewMode() {
+        binding.fileListView.layoutManager =
+            if (AppPreferences.viewMode == ViewMode.GRID) GridLayoutManager(this, 3)
+            else LinearLayoutManager(this)
+    }
+
+    /** テーマカラー設定をFABへ反映する(既定ではテーマの色のまま) */
+    private fun applyAccentColor() {
+        if (!AppPreferences.isDefaultAccent) {
+            binding.fabCreate.backgroundTintList =
+                android.content.res.ColorStateList.valueOf(AppPreferences.accentColor)
         }
-        sheet.setContentView(layout)
-        sheet.show()
     }
 
     /** ツールバータイトルから起点ストレージを切り替える */
@@ -692,6 +680,18 @@ class MainActivity : AppCompatActivity() {
         binding.navigationView.setNavigationItemSelectedListener { item ->
             binding.drawerLayout.closeDrawers()
             when (item.itemId) {
+                NAV_ID_NEW_FOLDER -> showCreateDialog(isDirectory = true)
+                NAV_ID_NEW_FILE -> showCreateDialog(isDirectory = false)
+                NAV_ID_PASTE -> pasteClipboard()
+                NAV_ID_SELECTION_MODE -> setSelectionMode(true)
+                NAV_ID_REQUEST_SHIZUKU -> requestShizukuPermission()
+                NAV_ID_ROOT_CHECK -> checkRoot()
+                NAV_ID_SELECT_ALL -> selectAll()
+                NAV_ID_INVERT -> invertSelection()
+                NAV_ID_COPY -> copySelectedToClipboard(ClipboardHolder.Mode.COPY)
+                NAV_ID_CUT -> copySelectedToClipboard(ClipboardHolder.Mode.CUT)
+                NAV_ID_COMPRESS -> compressSelected()
+                NAV_ID_DELETE_SELECTED -> confirmDeleteSelected()
                 NAV_ID_ADD_SAF -> launchSafTreePicker()
                 NAV_ID_GO_TO_PATH -> showGoToPathDialog()
                 NAV_ID_JUMP_FOREGROUND -> jumpToForegroundApp()
@@ -733,6 +733,28 @@ class MainActivity : AppCompatActivity() {
         menu.clear()
         navPlacePaths.clear()
         navBookmarkPaths.clear()
+
+        // 右メニューには、旧オーバーフロー(三点リーダー)の操作と
+        // クイックアクセスを集約する。同じ操作を上下・左右に重複させない
+        if (selectionMode) {
+            val selGroup = menu.addSubMenu("${selectedPaths.size}件選択中")
+            selGroup.add(0, NAV_ID_SELECT_ALL, 0, getString(R.string.action_select_all))
+            selGroup.add(0, NAV_ID_INVERT, 0, getString(R.string.action_invert_selection))
+            selGroup.add(0, NAV_ID_COPY, 0, getString(R.string.action_copy))
+            selGroup.add(0, NAV_ID_CUT, 0, getString(R.string.action_cut))
+            selGroup.add(0, NAV_ID_COMPRESS, 0, getString(R.string.action_compress))
+            selGroup.add(0, NAV_ID_DELETE_SELECTED, 0, getString(R.string.action_delete))
+                .setIcon(R.drawable.ic_delete)
+        } else if (!isPickMode && !isCreateDocumentMode) {
+            val opsGroup = menu.addSubMenu("操作")
+            opsGroup.add(0, NAV_ID_NEW_FOLDER, 0, getString(R.string.action_new_folder))
+            opsGroup.add(0, NAV_ID_NEW_FILE, 0, getString(R.string.action_new_file))
+            opsGroup.add(0, NAV_ID_PASTE, 0, getString(R.string.action_paste))
+                .isEnabled = !ClipboardHolder.isEmpty()
+            opsGroup.add(0, NAV_ID_SELECTION_MODE, 0, getString(R.string.action_selection_mode))
+            opsGroup.add(0, NAV_ID_REQUEST_SHIZUKU, 0, getString(R.string.menu_request_shizuku))
+            opsGroup.add(0, NAV_ID_ROOT_CHECK, 0, getString(R.string.menu_root))
+        }
 
         if (runAsPackage == null) {
             val placesGroup = menu.addSubMenu("よく使う場所")
@@ -1106,30 +1128,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---- 複数選択・クリップボード・圧縮 ----
-
-    /**
-     * 「コピー/切り取り/削除/全選択/反転/圧縮/キャンセル」を全てツールバーの
-     * 文字ラベルで並べると窮屈になっていたため、削除だけをアイコンで常時表示し、
-     * 残りは「その他(⋮)」から確認できるメニュー(ダイアログ/ボトムシート)にまとめた。
-     */
-    private fun showSelectionMoreMenu() {
-        val options = listOf(
-            getString(R.string.action_select_all),
-            getString(R.string.action_invert_selection),
-            getString(R.string.action_copy),
-            getString(R.string.action_cut),
-            getString(R.string.action_compress),
-        )
-        showActionMenu("${selectedPaths.size}件選択中", options) { which ->
-            when (which) {
-                0 -> selectAll()
-                1 -> invertSelection()
-                2 -> copySelectedToClipboard(ClipboardHolder.Mode.COPY)
-                3 -> copySelectedToClipboard(ClipboardHolder.Mode.CUT)
-                4 -> compressSelected()
-            }
-        }
-    }
 
     /** 全選択・反転の対象は表示中(検索・隠し・MIME絞り込み後)のエントリのみ */
     private fun selectableEntries(): List<FileEntry> = visibleEntries
@@ -2718,6 +2716,18 @@ class MainActivity : AppCompatActivity() {
         private const val NAV_ID_TERMUX = 9004
         private const val NAV_ID_APP_DATA = 9005
         private const val NAV_ID_SETTINGS = 9006
+        private const val NAV_ID_NEW_FOLDER = 9011
+        private const val NAV_ID_NEW_FILE = 9012
+        private const val NAV_ID_PASTE = 9013
+        private const val NAV_ID_SELECTION_MODE = 9014
+        private const val NAV_ID_REQUEST_SHIZUKU = 9015
+        private const val NAV_ID_ROOT_CHECK = 9016
+        private const val NAV_ID_SELECT_ALL = 9021
+        private const val NAV_ID_INVERT = 9022
+        private const val NAV_ID_COPY = 9023
+        private const val NAV_ID_CUT = 9024
+        private const val NAV_ID_COMPRESS = 9025
+        private const val NAV_ID_DELETE_SELECTED = 9026
         private const val NAV_ID_PLACES_BASE = 9100
         private const val NAV_ID_BOOKMARKS_BASE = 9200
     }
