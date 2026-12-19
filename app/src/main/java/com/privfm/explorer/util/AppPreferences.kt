@@ -27,6 +27,7 @@ object AppPreferences {
     private const val KEY_ADB_HOST = "adb_host"
     private const val KEY_ADB_PORT = "adb_port"
     private const val KEY_GLASS_EFFECT = "glass_effect"
+    private const val KEY_GLASS_MODE = "glass_mode"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_SYSTEM_BAR = "system_bar_mode"
     // 外観カスタマイズ(5.6.0で入れて5.5.1で戻したものを、構造はそのままに復活)。
@@ -167,10 +168,27 @@ object AppPreferences {
         safBookmarks = emptyList()
     }
 
-    /** ガラス効果(半透明の枠と本体)。オフでは不透明等価色へ縮退する */
-    var glassEffect: Boolean
-        get() = safeBoolean(KEY_GLASS_EFFECT, true)
-        set(value) = prefs.edit().putBoolean(KEY_GLASS_EFFECT, value).apply()
+    /**
+     * ガラス表現の3択(5.5.7)。既定は従来の見た目そのままの軽量ガラス。
+     * 旧オン/オフキーだけがある場合は、オン=軽量、オフ=なしへ移行する。
+     * 書き込み時は旧キーも同期し、旧版へ戻しても破綻しないようにする。
+     */
+    var glassMode: GlassMode
+        get() {
+            val stored = safeString(KEY_GLASS_MODE, null)
+            GlassMode.entries.find { it.name == stored }?.let { return it }
+            return if (safeBoolean(KEY_GLASS_EFFECT, true)) GlassMode.LIGHT else GlassMode.NONE
+        }
+        set(value) {
+            val editor = prefs.edit()
+            editor.putString(KEY_GLASS_MODE, value.name)
+            editor.putBoolean(KEY_GLASS_EFFECT, value != GlassMode.NONE)
+            editor.apply()
+        }
+
+    /** 旧オン/オフ参照の互換。ガラスが何らか有効かどうか */
+    val glassEffect: Boolean
+        get() = glassMode != GlassMode.NONE
 
     /**
      * Material You(Dynamic Color)。既定はオフ。
@@ -389,7 +407,8 @@ object AppPreferences {
 
     private val KNOWN_KEYS: Set<String> = setOf(
         KEY_SHELL_MODE, KEY_SHOW_HIDDEN, KEY_CONFIRM_DELETE, KEY_SORT_MODE,
-        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_DYNAMIC_COLOR,
+        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_GLASS_MODE,
+        KEY_DYNAMIC_COLOR,
         KEY_SYSTEM_BAR, KEY_THEME_MODE, KEY_ACCENT_PRESET, KEY_CUSTOM_ACCENT, KEY_DENSITY,
         KEY_FONT_SCALE, KEY_VIEW_MODE, KEY_SHOW_SIZE, KEY_SHOW_DATE, KEY_SHOW_PERMISSIONS,
         KEY_SHOW_OWNER, KEY_CONFIRM_OVERWRITE, KEY_CONFIRM_CANCEL, KEY_ARCHIVE_OPEN_ACTION,
@@ -443,4 +462,11 @@ enum class ListFontScale(val label: String, val nameSp: Float, val metaSp: Float
 
 enum class ViewMode(val label: String) {
     LIST("一覧"), GRID("グリッド")
+}
+
+/** ガラス表現(5.5.7)。高度なガラスはAPI水準で実装が変わり、未対応では軽量へ縮退する */
+enum class GlassMode(val label: String, val summary: String) {
+    NONE("ガラスなし", "不透明な面。透けだけを消し、色と光の線は変えない"),
+    LIGHT("軽量なガラス", "半透明+グラデーション+ハイライト。全API水準で動く"),
+    ADVANCED("高度なガラス", "ぼかしと反射を足す。古いAndroidでは軽量へ自動で縮退")
 }

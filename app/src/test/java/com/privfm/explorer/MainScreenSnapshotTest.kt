@@ -14,6 +14,8 @@ import com.privfm.explorer.fs.SortMode
 import com.privfm.explorer.ui.FileAdapter
 import com.privfm.explorer.ui.ViewSortPanel
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassTheme
 import org.junit.Rule
 import org.junit.Test
 
@@ -40,7 +42,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         lastModifiedMillis = 1766000000000L
     )
 
-    private fun screen(
+    protected fun screen(
         title: String,
         parentPath: String,
         entries: List<FileEntry>,
@@ -86,7 +88,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         return binding.root
     }
 
-    private fun sampleEntries() = listOf(
+    protected fun sampleEntries() = listOf(
         entry("..", dir = true).copy(isParentEntry = true),
         entry("Download", dir = true),
         entry("Documents", dir = true),
@@ -185,3 +187,21 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
 
 class MainScreenLightSnapshotTest : MainScreenSnapshotBase(night = false)
 class MainScreenDarkSnapshotTest : MainScreenSnapshotBase(night = true)
+
+/** ガラス3種(なし/軽量/高度)の見え方。選択行とヘッダーで差が出る */
+abstract class GlassSnapshotBase(night: Boolean) : MainScreenSnapshotBase(night) {
+    private fun glassScreen(mode: GlassMode): View {
+        AppPreferences.init(paparazzi.context)
+        AppPreferences.glassMode = mode
+        val root = screen("2件", "/storage/emulated/0", sampleEntries(), selection = true)
+        GlassTheme.applyToView(root, mode)
+        return root
+    }
+
+    @Test fun glassNone() { paparazzi.snapshot(glassScreen(GlassMode.NONE)) }
+    @Test fun glassLight() { paparazzi.snapshot(glassScreen(GlassMode.LIGHT)) }
+    @Test fun glassAdvanced() { paparazzi.snapshot(glassScreen(GlassMode.ADVANCED)) }
+}
+
+class GlassLightSnapshotTest : GlassSnapshotBase(night = false)
+class GlassDarkSnapshotTest : GlassSnapshotBase(night = true)

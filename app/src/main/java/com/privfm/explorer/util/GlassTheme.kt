@@ -7,11 +7,15 @@ import android.view.ViewGroup
 import com.privfm.explorer.R
 
 /**
- * ガラス効果のオン/オフ適用。
+ * ガラス表現の適用(5.5.7で3択化)。
  *
- * レイアウト側で `android:tag="glass_chrome"` / `"glass_content"` を付けた面を、
- * 設定に応じて半透明のガラス背景と不透明等価色の背景へ切り替える。
- * 縮退時に消すのは「透け」だけで、光の線と見た目の色は変えない。
+ * レイアウト側で `android:tag="glass_chrome"` / `"glass_content"` /
+ * `"glass_drawer"` を付けた面を、設定に応じて切り替える。
+ * - ガラスなし: 不透明等価色。消すのは「透け」だけで色と光の線は変えない
+ * - 軽量なガラス: 半透明+グラデーション+ハイライト(全API水準、既定)
+ * - 高度なガラス: 枠とドロワーにだけAGSL/RenderEffectの面を使う。
+ *   本体(一覧の背後)は軽量のままにして可読性とスクロール性能を守る。
+ *   API 31未満では軽量へ自動フォールバックする
  */
 object GlassTheme {
 
@@ -33,21 +37,35 @@ object GlassTheme {
         controller.isAppearanceLightStatusBars = lightBars
         controller.isAppearanceLightNavigationBars = lightBars
         val root = activity.findViewById<View>(android.R.id.content) ?: return
-        applyTo(root, AppPreferences.glassEffect)
+        applyToView(root, AppPreferences.glassMode)
     }
 
-    private fun applyTo(view: View, glass: Boolean) {
+    /** 高度なガラスがこの端末で使えるか(API 31以降) */
+    val advancedSupported: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= 31
+
+    fun applyToView(view: View, mode: GlassMode) {
         when (view.tag as? String) {
-            "glass_chrome" -> view.setBackgroundResource(
-                if (glass) R.drawable.bg_chrome_glass else R.drawable.bg_chrome_opaque
-            )
+            "glass_chrome" -> when {
+                mode == GlassMode.NONE ->
+                    view.setBackgroundResource(R.drawable.bg_chrome_opaque)
+                mode == GlassMode.ADVANCED && advancedSupported ->
+                    view.background = GlassDrawable(view.context, GlassDrawable.Variant.CHROME)
+                else -> view.setBackgroundResource(R.drawable.bg_chrome_glass)
+            }
             "glass_content" -> view.setBackgroundResource(
-                if (glass) R.drawable.bg_content else R.drawable.bg_content_opaque
+                if (mode == GlassMode.NONE) R.drawable.bg_content_opaque
+                else R.drawable.bg_content
             )
+            "glass_drawer" -> when {
+                mode == GlassMode.ADVANCED && advancedSupported ->
+                    view.background = GlassDrawable(view.context, GlassDrawable.Variant.DRAWER)
+                else -> view.setBackgroundResource(R.drawable.bg_drawer_glass)
+            }
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                applyTo(view.getChildAt(i), glass)
+                applyToView(view.getChildAt(i), mode)
             }
         }
     }

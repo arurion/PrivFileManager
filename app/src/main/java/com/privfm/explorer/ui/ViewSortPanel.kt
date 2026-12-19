@@ -12,6 +12,9 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.privfm.explorer.R
 import com.privfm.explorer.fs.SortMode
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.GlassDrawable
+import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.ViewMode
 
 /**
@@ -38,7 +41,11 @@ object ViewSortPanel {
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(16))
-            setBackgroundResource(R.drawable.bg_panel_popup)
+            if (AppPreferences.glassMode == GlassMode.ADVANCED && GlassTheme.advancedSupported) {
+                background = GlassDrawable(context, GlassDrawable.Variant.PANEL)
+            } else {
+                setBackgroundResource(R.drawable.bg_panel_popup)
+            }
             elevation = dp(12).toFloat()
         }
         fun heading(text: String) = TextView(context).apply {

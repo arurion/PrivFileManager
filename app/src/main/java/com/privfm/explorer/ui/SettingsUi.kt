@@ -24,6 +24,7 @@ import com.privfm.explorer.util.AccentPreset
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ArchiveOpenAction
 import com.privfm.explorer.util.ListDensity
+import com.privfm.explorer.util.GlassMode
 import com.privfm.explorer.util.ListFontScale
 import com.privfm.explorer.util.SevenZMethodChoice
 import com.privfm.explorer.util.SystemBarMode
@@ -309,7 +310,7 @@ object SettingsUi {
             "${AppPreferences.themeMode.label} / " +
                 (if (AppPreferences.customAccentColor != 0) "カスタム色"
                 else AppPreferences.accentPreset.label) +
-                " / ガラス${if (AppPreferences.glassEffect) "あり" else "なし"}"
+                " / ${AppPreferences.glassMode.label}"
         )
         categoryRow(
             Category.LIST,
@@ -410,11 +411,12 @@ object SettingsUi {
                 .setNegativeButton("キャンセル", null)
                 .show()
         }
-        switchRow(
-            c, parent, "ガラス効果", "半透明の枠と本体。オフでは不透明な面に縮退",
-            AppPreferences.glassEffect
+        choiceRow(
+            c, parent, "ガラス表現",
+            GlassMode.entries, { it.label }, { AppPreferences.glassMode },
+            summaryOf = { "${it.label}。${it.summary}" }
         ) {
-            AppPreferences.glassEffect = it
+            AppPreferences.glassMode = it
             c.actions.onChanged()
         }
         switchRow(

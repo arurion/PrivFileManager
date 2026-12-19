@@ -205,6 +205,7 @@
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
+        android:tag="glass_drawer"
         android:background="@drawable/bg_drawer_glass"
         app:headerLayout="@layout/nav_header_main"
         app:itemTextColor="@color/text_primary"
