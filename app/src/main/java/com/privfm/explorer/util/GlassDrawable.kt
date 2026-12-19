@@ -57,8 +57,15 @@ class GlassDrawable(
     backdrop: Bitmap? = null,
     backdropOriginX: Float = 0f,
     backdropOriginY: Float = 0f,
-    backdropScale: Float = BACKDROP_SCALE
+    backdropScale: Float = BACKDROP_SCALE,
+    // 高度なガラスのパラメータ(5.5.16)。生成時に固定し、設定変更は
+    // 面の作り直し(画面再描画・オーバーレイ再表示)で反映する
+    private val params: GlassParams = GlassParams.current()
 ) : Drawable() {
+
+    /** パラメータ反映後のティントalpha */
+    private val effectiveAlpha: Float =
+        (variant.alpha * params.alphaScale).coerceIn(0f, 0.98f)
 
     enum class Variant(val alpha: Float, val radiusDp: Float, val needsBackdrop: Boolean) {
         // SKILL 4-2の役割別レンジ: 標準枠0.28〜0.38、前面層0.48〜0.60。
@@ -208,13 +215,21 @@ class GlassDrawable(
             s.setFloatUniform(
                 "tint",
                 Color.red(tint) / 255f, Color.green(tint) / 255f,
-                Color.blue(tint) / 255f, variant.alpha
+                Color.blue(tint) / 255f, effectiveAlpha
             )
             s.setFloatUniform("radius", radius)
             s.setFloatUniform("dark", if (night) 1f else 0f)
             s.setFloatUniform("hasBackdrop", if (bmp != null) 1f else 0f)
             s.setFloatUniform("density", density)
             s.setFloatUniform("backdropScale", backdropScale)
+            s.setFloatUniform("blurDp", params.blurDp)
+            s.setFloatUniform("saturation", params.saturation)
+            s.setFloatUniform("refractScale", params.refractionScale)
+            s.setFloatUniform("bevelDp", params.bevelDp)
+            s.setFloatUniform("chromaSpread", params.chromaticSpread)
+            s.setFloatUniform("fresnelScale", params.fresnelScale)
+            s.setFloatUniform("absorbScale", params.absorptionScale)
+            s.setFloatUniform("sheenScale", params.sheenScale)
             paint.shader = s
             canvas.save()
             canvas.translate(rect.left, rect.top)
@@ -240,24 +255,36 @@ class GlassDrawable(
             val w = rect.width().toInt().coerceAtLeast(1)
             val h = rect.height().toInt().coerceAtLeast(1)
             val key = "${System.identityHashCode(bmp)}:$w:$h:" +
-                "${backdropOriginX.toInt()}:${backdropOriginY.toInt()}"
+                "${backdropOriginX.toInt()}:${backdropOriginY.toInt()}:$params"
             val n = node?.takeIf { nodeKey == key } ?: RenderNode("glass").also {
                 node = it
                 nodeKey = key
                 it.setPosition(0, 0, w, h)
-                val blur = 4f * density
-                val saturation = android.graphics.ColorMatrix().apply { setSaturation(1.35f) }
-                val offset = 1.5f * density
-                it.setRenderEffect(
+                val blur = params.blurDp * density
+                val saturation = android.graphics.ColorMatrix().apply {
+                    setSaturation(params.saturation)
+                }
+                val offset = 1.5f * density * params.refractionScale
+                val colorEffect = RenderEffect.createColorFilterEffect(
+                    android.graphics.ColorMatrixColorFilter(saturation)
+                )
+                // ぼかし0ではblur効果自体を外す(半径0のblurは作れない)
+                val inner = if (blur > 0f) {
                     RenderEffect.createChainEffect(
-                        RenderEffect.createOffsetEffect(offset, offset),
-                        RenderEffect.createChainEffect(
-                            RenderEffect.createColorFilterEffect(
-                                android.graphics.ColorMatrixColorFilter(saturation)
-                            ),
-                            RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
-                        )
+                        colorEffect,
+                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
                     )
+                } else {
+                    colorEffect
+                }
+                it.setRenderEffect(
+                    if (offset != 0f) {
+                        RenderEffect.createChainEffect(
+                            RenderEffect.createOffsetEffect(offset, offset), inner
+                        )
+                    } else {
+                        inner
+                    }
                 )
                 val c = it.beginRecording(w, h)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -301,9 +328,10 @@ class GlassDrawable(
         val bmp = cached ?: GlassGlRenderer.render(
             w, h,
             Color.red(tint) / 255f, Color.green(tint) / 255f,
-            Color.blue(tint) / 255f, variant.alpha,
+            Color.blue(tint) / 255f, effectiveAlpha,
             radius, night, density,
-            backdrop, glRenderOriginX, glRenderOriginY, backdropScale
+            backdrop, glRenderOriginX, glRenderOriginY, backdropScale,
+            params = params
         )?.also {
             glBitmap = it; glW = w; glH = h; glBackdrop = backdrop
             glRenderedOriginX = glRenderOriginX
@@ -330,13 +358,13 @@ class GlassDrawable(
     private fun drawTintAndSheen(canvas: Canvas, rect: RectF, radius: Float) {
         paint.shader = null
         paint.color = Color.argb(
-            (variant.alpha * 255).toInt(),
+            (effectiveAlpha * 255).toInt(),
             Color.red(tint), Color.green(tint), Color.blue(tint)
         )
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = LinearGradient(
             rect.left, rect.top, rect.left, rect.top + rect.height() * 0.48f,
-            Color.argb(if (night) 31 else 56, 255, 255, 255),
+            Color.argb(((if (night) 31 else 56) * params.sheenScale).toInt().coerceIn(0, 255), 255, 255, 255),
             Color.TRANSPARENT,
             Shader.TileMode.CLAMP
         )
@@ -356,7 +384,7 @@ class GlassDrawable(
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = LinearGradient(
             rect.left, rect.top, rect.left, rect.top + rect.height() * 0.48f,
-            Color.argb(if (night) 31 else 56, 255, 255, 255),
+            Color.argb(((if (night) 31 else 56) * params.sheenScale).toInt().coerceIn(0, 255), 255, 255, 255),
             Color.TRANSPARENT,
             Shader.TileMode.CLAMP
         )
@@ -452,6 +480,14 @@ class GlassDrawable(
             uniform float hasBackdrop;
             uniform float density;
             uniform float backdropScale;
+            uniform float blurDp;
+            uniform float saturation;
+            uniform float refractScale;
+            uniform float bevelDp;
+            uniform float chromaSpread;
+            uniform float fresnelScale;
+            uniform float absorbScale;
+            uniform float sheenScale;
             uniform shader backdrop;
 
             // Interleaved Gradient Noise(霜の粒状感)
@@ -496,7 +532,7 @@ class GlassDrawable(
 
                 // 上端から中ほどへ抜ける縦光沢(--glass-sheen)
                 float sheen = pow(max(0.0, 1.0 - uv.y / 0.48), 1.6)
-                    * mix(0.22, 0.12, dark);
+                    * mix(0.22, 0.12, dark) * sheenScale;
                 float grain = (ign(coord) - 0.5) * 0.006;
 
                 if (hasBackdrop < 0.5) {
@@ -513,7 +549,7 @@ class GlassDrawable(
                 // 乱さない(SKILL 4-8)。ベベル内ではぼかしを弱め、屈折した
                 // 縁の像を少しシャープに残す
                 float distInside = max(-d, 0.0);
-                float bevelW = 12.0 * density;
+                float bevelW = max(bevelDp, 0.01) * density;
                 float bevelZone = 1.0 - smoothstep(0.0, bevelW * 1.15, distInside);
                 float slope = bevelSlope(distInside, bevelW);
                 float2 nearest = clamp(coord, float2(radius), size - float2(radius));
@@ -523,23 +559,23 @@ class GlassDrawable(
                     : normalize(coord - size * 0.5 + float2(0.0001));
                 float3 n = normalize(float3(-dir * slope * 0.85, 1.0));
                 float3 r = refract(float3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
-                float2 refractOffset = r.xy * 14.0 * density;
-                float blur = 4.0 * density * (1.0 - 0.35 * bevelZone);
+                float2 refractOffset = r.xy * 14.0 * density * refractScale;
+                float blur = blurDp * density * (1.0 - 0.35 * bevelZone);
 
                 // 色収差(3バンド): 波長で屈折率が違う分だけずらし量を変える
                 float3 bg = float3(
-                    sampleBlurred(coord + refractOffset * 0.85, blur).r,
+                    sampleBlurred(coord + refractOffset * (1.0 - chromaSpread), blur).r,
                     sampleBlurred(coord + refractOffset, blur).g,
-                    sampleBlurred(coord + refractOffset * 1.15, blur).b
+                    sampleBlurred(coord + refractOffset * (1.0 + chromaSpread), blur).b
                 );
 
                 // saturate(1.35): 背後像の彩度をブーストしてカラーガラスにする
                 float lum = dot(bg, float3(0.299, 0.587, 0.114));
-                bg = clamp(lum + (bg - lum) * 1.35, 0.0, 1.0);
+                bg = clamp(lum + (bg - lum) * saturation, 0.0, 1.0);
 
                 // Beer-Lambert吸収: 光路が長いベベルほどティント色に寄る
                 float opticalLen = 1.0 + bevelZone * 0.5;
-                bg *= exp(-((float3(1.0) - tint.rgb) * 0.18 * opticalLen));
+                bg *= exp(-((float3(1.0) - tint.rgb) * 0.18 * absorbScale * opticalLen));
 
                 float3 col = mix(bg, tint.rgb, tint.a);
                 col = mix(col, float3(1.0), sheen);
@@ -547,7 +583,7 @@ class GlassDrawable(
                 // Schlickフレネル: 斜めに見る縁だけ淡く白む
                 float ndv = max(n.z, 0.0);
                 float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0001), 5.0);
-                col = mix(col, float3(1.0), fresnel * 0.30 * bevelZone);
+                col = mix(col, float3(1.0), clamp(fresnel * 0.30 * fresnelScale, 0.0, 1.0) * bevelZone);
 
                 col = clamp(col + grain, 0.0, 1.0);
                 return half4(half3(col * mask), half(mask));

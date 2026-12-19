@@ -167,15 +167,29 @@ object GlassTheme {
      * ダークでは暗色の影へ反転し、滲みを抑える。
      */
     fun applyCaptionGlow(vararg views: TextView) {
+        // ハローの強さは高度なガラスのパラメータ(5.5.16)。既定100%で従来どおり
+        val haloScale = AppPreferences.glassParams.haloScale
         for (view in views) {
+            if (haloScale <= 0f) {
+                view.setShadowLayer(0f, 0f, 0f, 0)
+                continue
+            }
             val night = (view.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
             val density = view.resources.displayMetrics.density
             if (night) {
-                view.setShadowLayer(6f * density, 0f, 0.5f * density, 0x99050B16.toInt())
+                val alpha = (0x99 * haloScale).toInt().coerceIn(0, 255)
+                view.setShadowLayer(
+                    6f * density * haloScale, 0f, 0.5f * density,
+                    (alpha shl 24) or 0x050B16
+                )
             } else {
-                view.setShadowLayer(8f * density, 0f, 0.5f * density, 0xD9FFFFFF.toInt())
+                val alpha = (0xD9 * haloScale).toInt().coerceIn(0, 255)
+                view.setShadowLayer(
+                    8f * density * haloScale, 0f, 0.5f * density,
+                    (alpha shl 24) or 0xFFFFFF
+                )
             }
         }
     }

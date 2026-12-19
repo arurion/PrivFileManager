@@ -29,6 +29,17 @@ object AppPreferences {
     private const val KEY_GLASS_EFFECT = "glass_effect"
     private const val KEY_GLASS_MODE = "glass_mode"
     private const val KEY_GLASS_SHADER_TYPE = "glass_shader_type"
+    // 高度なガラスのパラメータ(5.5.16)。整数保存でバックアップへ乗せる
+    private const val KEY_GLASS_ALPHA = "glass_param_alpha_percent"
+    private const val KEY_GLASS_BLUR = "glass_param_blur_decidp"
+    private const val KEY_GLASS_SATURATION = "glass_param_saturation_percent"
+    private const val KEY_GLASS_REFRACTION = "glass_param_refraction_percent"
+    private const val KEY_GLASS_BEVEL = "glass_param_bevel_decidp"
+    private const val KEY_GLASS_CHROMATIC = "glass_param_chromatic_percent"
+    private const val KEY_GLASS_FRESNEL = "glass_param_fresnel_percent"
+    private const val KEY_GLASS_ABSORPTION = "glass_param_absorption_percent"
+    private const val KEY_GLASS_SHEEN = "glass_param_sheen_percent"
+    private const val KEY_GLASS_HALO = "glass_param_halo_percent"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_SYSTEM_BAR = "system_bar_mode"
     // 外観カスタマイズ(5.6.0で入れて5.5.1で戻したものを、構造はそのままに復活)。
@@ -201,6 +212,57 @@ object AppPreferences {
             editor.putString(KEY_GLASS_SHADER_TYPE, value.name)
             editor.apply()
         }
+
+    /**
+     * 高度なガラスのパラメータ(5.5.16)。既定は5.5.15の固定値そのまま。
+     * 軽量ガラス・ガラスなしには効かない。
+     */
+    var glassParams: GlassParams
+        get() = GlassParams(
+            alphaPercent = safeInt(KEY_GLASS_ALPHA, GlassParams.DEFAULT_ALPHA_PERCENT),
+            blurDeciDp = safeInt(KEY_GLASS_BLUR, GlassParams.DEFAULT_BLUR_DECI_DP),
+            saturationPercent = safeInt(
+                KEY_GLASS_SATURATION, GlassParams.DEFAULT_SATURATION_PERCENT
+            ),
+            refractionPercent = safeInt(
+                KEY_GLASS_REFRACTION, GlassParams.DEFAULT_REFRACTION_PERCENT
+            ),
+            bevelDeciDp = safeInt(KEY_GLASS_BEVEL, GlassParams.DEFAULT_BEVEL_DECI_DP),
+            chromaticPercent = safeInt(
+                KEY_GLASS_CHROMATIC, GlassParams.DEFAULT_CHROMATIC_PERCENT
+            ),
+            fresnelPercent = safeInt(KEY_GLASS_FRESNEL, GlassParams.DEFAULT_FRESNEL_PERCENT),
+            absorptionPercent = safeInt(
+                KEY_GLASS_ABSORPTION, GlassParams.DEFAULT_ABSORPTION_PERCENT
+            ),
+            sheenPercent = safeInt(KEY_GLASS_SHEEN, GlassParams.DEFAULT_SHEEN_PERCENT),
+            haloPercent = safeInt(KEY_GLASS_HALO, GlassParams.DEFAULT_HALO_PERCENT)
+        ).clamped()
+        set(value) {
+            val v = value.clamped()
+            prefs.edit()
+                .putInt(KEY_GLASS_ALPHA, v.alphaPercent)
+                .putInt(KEY_GLASS_BLUR, v.blurDeciDp)
+                .putInt(KEY_GLASS_SATURATION, v.saturationPercent)
+                .putInt(KEY_GLASS_REFRACTION, v.refractionPercent)
+                .putInt(KEY_GLASS_BEVEL, v.bevelDeciDp)
+                .putInt(KEY_GLASS_CHROMATIC, v.chromaticPercent)
+                .putInt(KEY_GLASS_FRESNEL, v.fresnelPercent)
+                .putInt(KEY_GLASS_ABSORPTION, v.absorptionPercent)
+                .putInt(KEY_GLASS_SHEEN, v.sheenPercent)
+                .putInt(KEY_GLASS_HALO, v.haloPercent)
+                .apply()
+        }
+
+    /** 高度なガラスのパラメータだけを既定へ戻す */
+    fun resetGlassParams() {
+        prefs.edit()
+            .remove(KEY_GLASS_ALPHA).remove(KEY_GLASS_BLUR).remove(KEY_GLASS_SATURATION)
+            .remove(KEY_GLASS_REFRACTION).remove(KEY_GLASS_BEVEL).remove(KEY_GLASS_CHROMATIC)
+            .remove(KEY_GLASS_FRESNEL).remove(KEY_GLASS_ABSORPTION).remove(KEY_GLASS_SHEEN)
+            .remove(KEY_GLASS_HALO)
+            .apply()
+    }
 
     /** 旧オン/オフ参照の互換。ガラスが何らか有効かどうか */
     val glassEffect: Boolean
@@ -423,7 +485,9 @@ object AppPreferences {
 
     private val KNOWN_KEYS: Set<String> = setOf(
         KEY_SHELL_MODE, KEY_SHOW_HIDDEN, KEY_CONFIRM_DELETE, KEY_SORT_MODE,
-        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_GLASS_MODE, KEY_GLASS_SHADER_TYPE,
+        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_GLASS_MODE, KEY_GLASS_SHADER_TYPE, KEY_GLASS_ALPHA, KEY_GLASS_BLUR, KEY_GLASS_SATURATION,
+        KEY_GLASS_REFRACTION, KEY_GLASS_BEVEL, KEY_GLASS_CHROMATIC, KEY_GLASS_FRESNEL,
+        KEY_GLASS_ABSORPTION, KEY_GLASS_SHEEN, KEY_GLASS_HALO,
         KEY_DYNAMIC_COLOR,
         KEY_SYSTEM_BAR, KEY_THEME_MODE, KEY_ACCENT_PRESET, KEY_CUSTOM_ACCENT, KEY_DENSITY,
         KEY_FONT_SCALE, KEY_VIEW_MODE, KEY_SHOW_SIZE, KEY_SHOW_DATE, KEY_SHOW_PERMISSIONS,

@@ -37,7 +37,8 @@ object GlassGlRenderer {
         backdrop: Bitmap? = null,
         backdropOriginX: Float = 0f,
         backdropOriginY: Float = 0f,
-        backdropScale: Float = 0.5f
+        backdropScale: Float = 0.5f,
+        params: GlassParams = GlassParams.DEFAULT
     ): Bitmap? {
         if (width <= 0 || height <= 0) return null
         val scale = minOf(1f, 512f / maxOf(width, height))
@@ -101,6 +102,26 @@ object GlassGlRenderer {
             )
             GLES20.glUniform1f(
                 GLES20.glGetUniformLocation(program, "backdropScale"), backdropScale
+            )
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "blurDp"), params.blurDp)
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "saturation"), params.saturation
+            )
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "refractScale"), params.refractionScale
+            )
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "bevelDp"), params.bevelDp)
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "chromaSpread"), params.chromaticSpread
+            )
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "fresnelScale"), params.fresnelScale
+            )
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "absorbScale"), params.absorptionScale
+            )
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "sheenScale"), params.sheenScale
             )
             GLES20.glUniform2f(
                 GLES20.glGetUniformLocation(program, "backdropSize"),
@@ -216,6 +237,14 @@ object GlassGlRenderer {
         uniform float backdropScale;
         uniform vec2 backdropSize;
         uniform vec2 surfaceSize;
+        uniform float blurDp;
+        uniform float saturation;
+        uniform float refractScale;
+        uniform float bevelDp;
+        uniform float chromaSpread;
+        uniform float fresnelScale;
+        uniform float absorbScale;
+        uniform float sheenScale;
         uniform sampler2D backdrop;
 
         float ign(vec2 p) {
@@ -261,7 +290,7 @@ object GlassGlRenderer {
             if (mask <= 0.0) { gl_FragColor = vec4(0.0); return; }
 
             float sheen = pow(max(0.0, 1.0 - uv.y / 0.48), 1.6)
-                * mix(0.22, 0.12, dark);
+                * mix(0.22, 0.12, dark) * sheenScale;
             float grain = (ign(coord) - 0.5) * 0.006;
 
             if (hasBackdrop < 0.5) {
@@ -278,7 +307,7 @@ object GlassGlRenderer {
             // 戻す係数で割る
             float toSurface = 1.0 / max(size.x / surfaceSize.x, 0.001);
             float distInside = max(-d, 0.0);
-            float bevelW = 12.0 * density;
+            float bevelW = max(bevelDp, 0.01) * density;
             float bevelZone = 1.0 - smoothstep(0.0, bevelW * 1.15, distInside);
             float slope = bevelSlope(distInside, bevelW);
             vec2 nearest = clamp(coord, vec2(radius), size - vec2(radius));
@@ -288,26 +317,26 @@ object GlassGlRenderer {
                 : normalize(coord - size * 0.5 + vec2(0.0001));
             vec3 n = normalize(vec3(-dir * slope * 0.85, 1.0));
             vec3 r = refract(vec3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
-            vec2 refractOffset = r.xy * 14.0 * density * toSurface;
-            float blur = 4.0 * density * toSurface * (1.0 - 0.35 * bevelZone);
+            vec2 refractOffset = r.xy * 14.0 * density * toSurface * refractScale;
+            float blur = blurDp * density * toSurface * (1.0 - 0.35 * bevelZone);
 
             // 色収差(3バンド)
             vec3 bg = vec3(
-                sampleBlurred(surfaceCoord + refractOffset * 0.85, blur).r,
+                sampleBlurred(surfaceCoord + refractOffset * (1.0 - chromaSpread), blur).r,
                 sampleBlurred(surfaceCoord + refractOffset, blur).g,
-                sampleBlurred(surfaceCoord + refractOffset * 1.15, blur).b
+                sampleBlurred(surfaceCoord + refractOffset * (1.0 + chromaSpread), blur).b
             );
 
             float lum = dot(bg, vec3(0.299, 0.587, 0.114));
-            bg = clamp(lum + (bg - lum) * 1.35, 0.0, 1.0);
+            bg = clamp(lum + (bg - lum) * saturation, 0.0, 1.0);
             float opticalLen = 1.0 + bevelZone * 0.5;
-            bg *= exp(-((vec3(1.0) - tint.rgb) * 0.18 * opticalLen));
+            bg *= exp(-((vec3(1.0) - tint.rgb) * 0.18 * absorbScale * opticalLen));
 
             vec3 col = mix(bg, tint.rgb, tint.a);
             col = mix(col, vec3(1.0), sheen);
             float ndv = max(n.z, 0.0);
             float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0001), 5.0);
-            col = mix(col, vec3(1.0), fresnel * 0.30 * bevelZone);
+            col = mix(col, vec3(1.0), clamp(fresnel * 0.30 * fresnelScale, 0.0, 1.0) * bevelZone);
             col = clamp(col + grain, 0.0, 1.0);
             gl_FragColor = vec4(col * mask, mask);
         }

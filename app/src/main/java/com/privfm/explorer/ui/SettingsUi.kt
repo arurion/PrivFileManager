@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import com.privfm.explorer.R
 import com.privfm.explorer.fs.SortMode
 import com.privfm.explorer.shell.ShellManager
@@ -25,6 +26,7 @@ import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ArchiveOpenAction
 import com.privfm.explorer.util.ListDensity
 import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassParams
 import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.GlassShaderType
 import com.privfm.explorer.util.ListFontScale
@@ -218,6 +220,75 @@ object SettingsUi {
                 .show()
                 .also { GlassTheme.applyToDialog(it) }
         }
+    }
+
+    /**
+     * スライダー行(5.5.16、高度なガラスのパラメータ用)。
+     * ドラッグ中は保存と値表示だけ行い、離したときにonChangedで面へ反映する
+     * (ドラッグ中に画面を組み直すとつまみが飛ぶため)。
+     */
+    private fun sliderRow(
+        c: Ctx, parent: LinearLayout, title: String, summary: String,
+        value: Int, min: Int, max: Int, step: Int,
+        enabled: Boolean = true,
+        format: (Int) -> String,
+        onChange: (Int) -> Unit
+    ) {
+        val container = LinearLayout(c.context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, c.dp(8), 0, c.dp(4))
+            alpha = if (enabled) 1f else 0.42f
+        }
+        val header = LinearLayout(c.context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(c.context).apply {
+            text = title
+            textSize = 16f
+            setTextColor(c.color(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        val valueView = TextView(c.context).apply {
+            text = format(value)
+            textSize = 14f
+            setTextColor(c.color(R.color.text_secondary))
+        }
+        header.addView(valueView)
+        container.addView(header)
+        if (summary.isNotEmpty()) {
+            container.addView(TextView(c.context).apply {
+                text = summary
+                textSize = 13f
+                setTextColor(c.color(R.color.text_secondary))
+            })
+        }
+        container.addView(Slider(c.context).apply {
+            valueFrom = min.toFloat()
+            valueTo = max.toFloat()
+            stepSize = step.toFloat()
+            isTickVisible = false
+            this.value = value.coerceIn(min, max).toFloat()
+            isEnabled = enabled
+            contentDescription = title
+            setLabelFormatter { format(it.toInt()) }
+            addOnChangeListener { _, newValue, fromUser ->
+                if (fromUser) {
+                    valueView.text = format(newValue.toInt())
+                    onChange(newValue.toInt())
+                }
+            }
+            addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(slider: Slider) {}
+                override fun onStopTrackingTouch(slider: Slider) {
+                    c.actions.onChanged()
+                }
+            })
+        })
+        parent.addView(container)
+        divider(c, parent)
     }
 
     /** 色見本(自前描画の丸)。枠は光源側を明るく、影側を落とす */
@@ -442,6 +513,78 @@ object SettingsUi {
             }
         ) {
             AppPreferences.glassShaderType = it
+            c.actions.onChanged()
+        }
+        // 高度なガラスのパラメータ(5.5.16)。既定値は5.5.15の固定値そのまま。
+        // 高度なガラスでないときは従属項目としてグレーアウトする
+        val glassEnabled = AppPreferences.glassMode == GlassMode.ADVANCED
+        val gp = AppPreferences.glassParams
+        note(
+            c, parent,
+            "以下のパラメータは高度なガラスだけに効きます。既定値が標準の見た目です。" +
+                "ぼかし・屈折・面取り・色収差は背後像のある面(ドロワー等)で効き、" +
+                "RenderEffect経路では面取りと色収差は効きません。"
+        )
+        fun percent(v: Int) = "$v%"
+        fun deciDp(v: Int) = String.format(java.util.Locale.US, "%.1fdp", v / 10f)
+        sliderRow(
+            c, parent, "ティントの濃さ", "面の色の濃さ。既定100%",
+            gp.alphaPercent, 0, 200, 5, glassEnabled, ::percent
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(alphaPercent = it) }
+        sliderRow(
+            c, parent, "ぼかし", "背後像のぼかし半径。既定4.0dp",
+            gp.blurDeciDp, 0, 120, 2, glassEnabled, ::deciDp
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(blurDeciDp = it) }
+        sliderRow(
+            c, parent, "彩度", "背後像の彩度。100%で等倍、既定135%",
+            gp.saturationPercent, 0, 250, 5, glassEnabled, ::percent
+        ) {
+            AppPreferences.glassParams =
+                AppPreferences.glassParams.copy(saturationPercent = it)
+        }
+        sliderRow(
+            c, parent, "屈折の強さ", "縁で背後像がずれる量。既定100%",
+            gp.refractionPercent, 0, 300, 5, glassEnabled, ::percent
+        ) {
+            AppPreferences.glassParams =
+                AppPreferences.glassParams.copy(refractionPercent = it)
+        }
+        sliderRow(
+            c, parent, "面取りの幅", "屈折する縁の帯の幅。既定12.0dp",
+            gp.bevelDeciDp, 0, 300, 5, glassEnabled, ::deciDp
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(bevelDeciDp = it) }
+        sliderRow(
+            c, parent, "色収差", "縁で色が分かれる広がり。既定100%",
+            gp.chromaticPercent, 0, 300, 5, glassEnabled, ::percent
+        ) {
+            AppPreferences.glassParams =
+                AppPreferences.glassParams.copy(chromaticPercent = it)
+        }
+        sliderRow(
+            c, parent, "フレネル", "縁の白み。既定100%",
+            gp.fresnelPercent, 0, 300, 5, glassEnabled, ::percent
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(fresnelPercent = it) }
+        sliderRow(
+            c, parent, "吸収", "ティント色への寄り(Beer-Lambert)。既定100%",
+            gp.absorptionPercent, 0, 300, 5, glassEnabled, ::percent
+        ) {
+            AppPreferences.glassParams =
+                AppPreferences.glassParams.copy(absorptionPercent = it)
+        }
+        sliderRow(
+            c, parent, "光沢", "上端の艶。既定100%",
+            gp.sheenPercent, 0, 300, 5, glassEnabled, ::percent
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(sheenPercent = it) }
+        sliderRow(
+            c, parent, "文字グロー", "ガラス上の短い文字のハロー。既定100%",
+            gp.haloPercent, 0, 300, 5, glassEnabled, ::percent
+        ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(haloPercent = it) }
+        row(
+            c, parent, "ガラスパラメータをリセット",
+            if (gp == GlassParams.DEFAULT) "現在は既定値です" else "すべて既定値へ戻す",
+            enabled = glassEnabled && gp != GlassParams.DEFAULT
+        ) {
+            AppPreferences.resetGlassParams()
             c.actions.onChanged()
         }
         switchRow(
