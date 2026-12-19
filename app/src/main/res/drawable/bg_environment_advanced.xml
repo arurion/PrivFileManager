@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 高度ガラス専用の環境光。透け具合の差が見えるよう、大きなスケールの
+     穏やかな明暗と色味の揺らぎを置く(SKILL 4-3)。軽量/なしでは使わない -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="@color/advanced_bg_start"
+                android:centerColor="@color/advanced_bg_mid"
+                android:endColor="@color/advanced_bg_end"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.12"
+                android:centerY="0.04"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="520dp"
+                android:startColor="@color/advanced_glow_top_left"
+                android:type="radial" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.92"
+                android:centerY="0.18"
+                android:endColor="#00000000"
+                android:gradientRadius="460dp"
+                android:startColor="@color/advanced_glow_top_right"
+                android:type="radial" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.88"
+                android:centerY="0.96"
+                android:endColor="#00000000"
+                android:gradientRadius="520dp"
+                android:startColor="@color/advanced_glow_bottom_right"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

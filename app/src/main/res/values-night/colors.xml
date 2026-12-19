@@ -56,4 +56,16 @@
     <color name="icon_code">#7DB8FF</color>
     <color name="icon_document">#9FB8D4</color>
     <color name="icon_generic">#8FA9C4</color>
+    <!-- 高度ガラス専用トークン(5.5.15)。軽量/なしの見た目には使わない -->
+    <color name="advanced_bg_start">#081221</color>
+    <color name="advanced_bg_mid">#0C1C33</color>
+    <color name="advanced_bg_end">#131A36</color>
+    <color name="advanced_glow_top_left">#3328568C</color>
+    <color name="advanced_glow_top_right">#4D20569C</color>
+    <color name="advanced_glow_bottom_right">#401A3B70</color>
+    <color name="advanced_content_surface">#9E0F1D32</color>
+    <color name="advanced_selected_top">#663884E8</color>
+    <color name="advanced_selected_bottom">#4D245EB3</color>
+    <color name="advanced_selected_edge">#68B4FF</color>
+    <color name="advanced_selected_highlight">#4DFFFFFF</color>
 </resources>

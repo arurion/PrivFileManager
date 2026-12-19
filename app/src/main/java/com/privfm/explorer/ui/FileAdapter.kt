@@ -12,9 +12,7 @@ import com.privfm.explorer.databinding.ItemFileBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
 import com.privfm.explorer.util.AppPreferences
-import com.privfm.explorer.util.GlassDrawable
 import com.privfm.explorer.util.GlassMode
-import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.ViewMode
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -148,18 +146,16 @@ class FileAdapter(
             if (meta.isEmpty() || AppPreferences.viewMode == ViewMode.GRID)
                 android.view.View.GONE else android.view.View.VISIBLE
 
-        // 高度なガラスでは選択行にも反射の面を使う(行だけに限定し、
-        // 一覧全体のスクロール性能には触れない)
-        if (selected && AppPreferences.glassMode == GlassMode.ADVANCED &&
-            GlassTheme.advancedSupported
-        ) {
-            holder.itemView.background =
-                GlassDrawable(holder.itemView.context, GlassDrawable.Variant.SELECTED)
-        } else {
-            holder.itemView.setBackgroundResource(
-                if (selected) R.drawable.bg_selected_row else 0
-            )
-        }
+        // 選択行はシェーダーを都度生成せず、クリアな光沢枠で示す。
+        // 高度ガラスだけ専用の枠にし、軽量/なしの見た目は変えない
+        holder.itemView.setBackgroundResource(
+            when {
+                !selected -> 0
+                AppPreferences.glassMode == GlassMode.ADVANCED ->
+                    R.drawable.bg_selected_row_advanced
+                else -> R.drawable.bg_selected_row
+            }
+        )
         holder.itemView.isSelected = selected
         holder.itemView.contentDescription = buildString {
             append(entry.name)

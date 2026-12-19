@@ -2,10 +2,13 @@
 package com.privfm.explorer.util
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -17,114 +20,149 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
-import com.privfm.explorer.R
 
 /**
- * 高度なガラス(5.5.7、5.5.10でAero Glassの原理を追加)の面。
+ * 高度なガラスの面(5.5.15)。
  *
- * tinted-glassの3点セット(alpha付きティント + 小さめのぼかし + saturate)に
- * 縁のハイライトを加えた表現を、枠・ドロワー・ポップオーバー・選択行だけに使う。
- * 本体(一覧の背後)には掛けないので、スクロール性能と可読性は落とさない。
+ * SKILLの3点セット(alpha付きティント + 小さめのぼかし + saturate)と
+ * 屈折を、金属光沢のような自己完結した反射帯ではなく「背後像を
+ * サンプリングして縁だけわずかにずらす」形で実装する。
  *
- * - API 33以降: AGSL/RuntimeShader。ティントの彩度ブースト、斜めの反射帯
- *   ペア(広い帯+細い筋)、ティントの重ね、内側の影と面取り、細かい
- *   粒状感を1枚のシェーダーで描く。背後のぼかし自体は面の描画では
- *   できないため、ぼかしはAPI 31〜32のRenderEffect経路の光の塊に任せ、
- *   他経路では反射帯の柔らかさで散乱の気配を出す
- * - API 31〜32: RenderNodeへ柔らかい光の塊を描き、RenderEffectの
- *   ぼかし(4dp相当)+彩度ブーストを掛けてから合成する
- * - API 31未満: OpenGL(GLSL ES)のオフスクリーン描画をBitmap化して貼る
- *   (GlassGlRenderer)。背後のぼかしだけは無い。失敗したら軽量へ縮退
+ * AndroidのDrawable単体は背後の描画済みピクセルを読めないため、
+ * ドロワー・表示パネル・ダイアログ等の静的オーバーレイには、開く瞬間に
+ * キャプチャした背後画像([backdrop]、[backdropScale]倍)を渡す。
+ * キャプチャできないオーバーレイは、背後文字をシャープに透かして
+ * 可読性を壊すくらいなら不透明等価色へ縮退する(SKILL 4-7)。
+ * ヘッダー(CHROME)はスクロール中の毎フレーム屈折を諦め、環境光の上に
+ * 純ティントと縦光沢・縁の断面だけを置く。
  *
- * シェーダーの種類(5.5.11)は設定で選べる。既定の自動は上のAPI水準順そのまま。
- * 対応していない種類を選んだ端末では、使える最も近い経路へ落とす。
- * 選んだ経路の描画に失敗したら、下位の経路を順に試してから縮退する。
+ * - API 33以降: AGSL。背後像を9タップぼかし + saturate(1.35)し、
+ *   縁ベベル(12dp)内だけスネルの法則(IOR 1.52)で屈折させる。
+ *   色収差は3バンド、フレネルとBeer-Lambert吸収は弱く添える。
+ *   中央部は歪ませない。屈折の考え方はGemini作HTMLプロトタイプ
+ *   (WebGL 5パス)から選別して取り入れたもので、斜め反射帯・
+ *   GGX鏡面・ポインタ映り込みは金属光沢化を避けて採用していない
+ * - API 31〜32: RenderEffectのぼかし(4dp)+彩度(1.35)+一様オフセット
+ *   (1.5dp)。縁だけ曲げる非線形屈折はこの経路ではできない
+ * - API 31未満: OpenGLオフスクリーン(GlassGlRenderer)で背後像を
+ *   テクスチャとしてぼかし+彩度+縁屈折し、Bitmap化して貼る
  *
- * 描画に失敗した環境(LayoutLib等)では、同じ色味のグラデーションへ縮退する。
+ * シェーダーの種類(5.5.11)は設定で選べる。対応していない種類は
+ * 使える最も近い経路へ落とし、描画失敗時も下位経路を順に試す。
  */
 class GlassDrawable(
     context: Context,
     private val variant: Variant,
-    private val shaderType: GlassShaderType = AppPreferences.glassShaderType
+    private val shaderType: GlassShaderType = AppPreferences.glassShaderType,
+    backdrop: Bitmap? = null,
+    backdropOriginX: Float = 0f,
+    backdropOriginY: Float = 0f,
+    backdropScale: Float = BACKDROP_SCALE
 ) : Drawable() {
 
-    enum class Variant(val alpha: Float, val radiusDp: Float) {
-        CHROME(0.34f, 0f),
-        // 透け感は残す(5.5.12改)。可読性は不透明度で塞がず、
-        // 淡いティントと文字のグローで確保する
-        DRAWER(0.60f, 0f),
-        PANEL(0.62f, 8f),
-        DIALOG(0.64f, 24f),
-        SELECTED(0.52f, 4f)
+    enum class Variant(val alpha: Float, val radiusDp: Float, val needsBackdrop: Boolean) {
+        // SKILL 4-2の役割別レンジ: 標準枠0.28〜0.38、前面層0.48〜0.60。
+        // 標準と前面のalpha差は0.20以上開ける
+        CHROME(0.32f, 0f, false),
+        DRAWER(0.52f, 0f, true),
+        PANEL(0.54f, 6f, true),
+        DIALOG(0.56f, 6f, true)
     }
 
     private val density = context.resources.displayMetrics.density
-    private val edgeHighlight = ContextCompat.getColor(context, R.color.chrome_edge_highlight)
-    private val edge = ContextCompat.getColor(context, R.color.chrome_edge)
     private val night = (context.resources.configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
 
     /**
-     * 面に実際に使うティント(5.5.12)。
-     * glass_tintは明るいシアンで、大きな面に高alphaで塗るとダークでも
-     * 明るいまま白文字が読めず、ライトでも彩度が強すぎた。面積の大きい
-     * 面ほど、ダークでは深い紺へ、ライトでは淡い色へ寄せて、
-     * 文字とのコントラストを確保する(可読性優先)。
+     * 純ティント。白や濃紺を事前に大量混合すると鈍い金属・プラスチック板に
+     * 見えるため、色とalphaを分けて持つ(SKILL 4-2)。ダーク用ティントは
+     * 高度ガラス専用の値で、軽量/なしの色トークンは変えない。
      */
-    private val tint: Int = run {
-        val base = ContextCompat.getColor(context, R.color.glass_tint)
-        val target: Int
-        val amount: Float
-        if (night) {
-            target = 0xFF0E2238.toInt()
-            amount = when (variant) {
-                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.78f
-                Variant.SELECTED -> 0.55f
-                Variant.CHROME -> 0.55f
-            }
-        } else {
-            target = 0xFFFFFFFF.toInt()
-            amount = when (variant) {
-                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.65f
-                Variant.SELECTED -> 0.55f
-                Variant.CHROME -> 0.48f
-            }
-        }
-        fun mix(a: Int, b: Int) = (a + (b - a) * amount).toInt()
-        Color.rgb(
-            mix(Color.red(base), Color.red(target)),
-            mix(Color.green(base), Color.green(target)),
-            mix(Color.blue(base), Color.blue(target))
-        )
+    private val tint: Int = if (night) 0xFF3884E8.toInt() else 0xFF68B4FF.toInt()
+
+    /** 背後キャプチャが無いオーバーレイの不透明等価色(SKILL 4-7) */
+    private val opaqueEquivalent: Int = when {
+        !night && variant == Variant.CHROME -> 0xFFCCE5FF.toInt()
+        !night && variant == Variant.DRAWER -> 0xFFA9D4FF.toInt()
+        !night -> 0xFFA4D1FF.toInt()
+        variant == Variant.CHROME -> 0xFF1B3B68.toInt()
+        variant == Variant.DRAWER -> 0xFF255392.toInt()
+        else -> 0xFF27589A.toInt()
     }
+
+    private var backdrop: Bitmap? = backdrop
+    private var backdropOriginX: Float = backdropOriginX
+    private var backdropOriginY: Float = backdropOriginY
+    private var backdropScale: Float = backdropScale
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var shader: RuntimeShader? = null
-    private var glBitmap: android.graphics.Bitmap? = null
+    private var glBitmap: Bitmap? = null
     private var glW = 0
     private var glH = 0
+    private var glBackdrop: Bitmap? = null
+    private var glRenderedOriginX = 0f
+    private var glRenderedOriginY = 0f
+
+    // OpenGL経路でBitmapを描くときの原点。ドロワーは最終位置で1回だけ
+    // 描き、スライド中は差分だけずらして貼る。スライド開始時の現在位置で
+    // 描いてしまうと、最終位置で面がずれて左側が素通しになる
+    private var glRenderOriginX: Float = backdropOriginX
+    private var glRenderOriginY: Float = backdropOriginY
     private var node: RenderNode? = null
-    private var nodeW = 0
-    private var nodeH = 0
+    private var nodeKey: String? = null
+
+    /** 開く瞬間の背後キャプチャを差し替える。originは面の左上の背後座標(px) */
+    fun setBackdrop(bitmap: Bitmap?, originX: Float, originY: Float, scale: Float = BACKDROP_SCALE) {
+        backdrop = bitmap
+        backdropOriginX = originX
+        backdropOriginY = originY
+        glRenderOriginX = originX
+        glRenderOriginY = originY
+        backdropScale = scale
+        glBitmap = null
+        glBackdrop = null
+        node = null
+        nodeKey = null
+        invalidateSelf()
+    }
+
+    /**
+     * ドロワーのスライドに合わせて面の現在位置だけを更新する。
+     * OpenGL経路は最終位置で1回描いたBitmapをずらして貼るので、
+     * スライド中に再描画(EGL生成)を繰り返さない。
+     */
+    fun setBackdropOrigin(originX: Float, originY: Float) {
+        if (backdropOriginX == originX && backdropOriginY == originY) return
+        backdropOriginX = originX
+        backdropOriginY = originY
+        if (variant != Variant.DRAWER) {
+            // パネル/ダイアログは表示後に確定した位置で描き直す
+            glRenderOriginX = originX
+            glRenderOriginY = originY
+            glBitmap = null
+            glBackdrop = null
+            node = null
+            nodeKey = null
+        }
+        invalidateSelf()
+    }
+
+    val hasBackdrop: Boolean get() = backdrop != null
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.isEmpty) return
-        val inset = if (variant == Variant.SELECTED) {
-            RectF(
-                b.left + 4f * density, b.top + 2f * density,
-                b.right - 4f * density, b.bottom - 2f * density
-            )
-        } else {
-            RectF(b)
-        }
+        val rect = RectF(b)
         val radius = variant.radiusDp * density
+        if (variant.needsBackdrop && backdrop == null) {
+            drawOpaqueFallback(canvas, rect, radius)
+            drawEdges(canvas, rect, radius)
+            return
+        }
         val sdk = Build.VERSION.SDK_INT
-        // 選んだ種類をこの端末で使える最も近い経路へ落とし、失敗したら
-        // 下位経路を順に試す。真っ黒にはせず、最後はグラデーションへ縮退
         val routes = listOf(
             GlassShaderType.AGSL, GlassShaderType.RENDER_EFFECT, GlassShaderType.OPENGL
         ).dropWhile { it != shaderType.effective(sdk) }
@@ -132,22 +170,40 @@ class GlassDrawable(
         for (route in routes) {
             drawn = when (route) {
                 GlassShaderType.AGSL ->
-                    Build.VERSION.SDK_INT >= 33 && drawShader(canvas, inset, radius)
+                    Build.VERSION.SDK_INT >= 33 && drawShader(canvas, rect, radius)
                 GlassShaderType.RENDER_EFFECT ->
-                    Build.VERSION.SDK_INT >= 31 && drawBlurredNode(canvas, inset, radius)
-                else -> drawGlBitmap(canvas, inset, radius)
+                    Build.VERSION.SDK_INT >= 31 && drawBlurredNode(canvas, rect, radius)
+                else -> drawGlBitmap(canvas, rect, radius)
             }
             if (drawn) break
         }
-        if (!drawn) drawFallback(canvas, inset, radius)
-        drawEdges(canvas, inset, radius)
+        if (!drawn) {
+            if (variant.needsBackdrop) drawOpaqueFallback(canvas, rect, radius)
+            else drawChromeFallback(canvas, rect, radius)
+        }
+        drawEdges(canvas, rect, radius)
     }
 
-    /** API 33+: AGSLでティント+反射帯+粒状感+彩度ブーストを描く */
+    /** API 33+: AGSLで背後像のぼかし+彩度+縁屈折、または枠のティント+縦光沢 */
     @RequiresApi(33)
     private fun drawShader(canvas: Canvas, rect: RectF, radius: Float): Boolean {
         return try {
             val s = shader ?: RuntimeShader(AGSL).also { shader = it }
+            val bmp = backdrop
+            if (bmp != null) {
+                val bitmapShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                // シェーダー座標(面ローカルpx)から背後Bitmap座標へ写す。
+                // BitmapShaderのlocalMatrixはシェーダー空間→Bitmap空間の変換
+                val matrix = Matrix().apply {
+                    setScale(backdropScale, backdropScale)
+                    postTranslate(
+                        backdropOriginX * backdropScale,
+                        backdropOriginY * backdropScale
+                    )
+                }
+                bitmapShader.setLocalMatrix(matrix)
+                s.setInputShader("backdrop", bitmapShader)
+            }
             s.setFloatUniform("size", rect.width(), rect.height())
             s.setFloatUniform(
                 "tint",
@@ -156,6 +212,9 @@ class GlassDrawable(
             )
             s.setFloatUniform("radius", radius)
             s.setFloatUniform("dark", if (night) 1f else 0f)
+            s.setFloatUniform("hasBackdrop", if (bmp != null) 1f else 0f)
+            s.setFloatUniform("density", density)
+            s.setFloatUniform("backdropScale", backdropScale)
             paint.shader = s
             canvas.save()
             canvas.translate(rect.left, rect.top)
@@ -169,102 +228,49 @@ class GlassDrawable(
         }
     }
 
-    /** API 31〜32: 光の塊をRenderNodeへ描き、ぼかし+彩度を掛けて合成する */
+    /**
+     * API 31〜32: 背後像をRenderNodeへ描き、ぼかし+彩度+一様オフセット
+     * (屈折の代替)を掛けてからティントと縦光沢を重ねる。
+     */
     @RequiresApi(31)
     private fun drawBlurredNode(canvas: Canvas, rect: RectF, radius: Float): Boolean {
         if (!canvas.isHardwareAccelerated) return false
+        val bmp = backdrop ?: return false
         return try {
             val w = rect.width().toInt().coerceAtLeast(1)
             val h = rect.height().toInt().coerceAtLeast(1)
-            val n = node?.takeIf { nodeW == w && nodeH == h } ?: RenderNode("glass").also {
-                node = it; nodeW = w; nodeH = h
+            val key = "${System.identityHashCode(bmp)}:$w:$h:" +
+                "${backdropOriginX.toInt()}:${backdropOriginY.toInt()}"
+            val n = node?.takeIf { nodeKey == key } ?: RenderNode("glass").also {
+                node = it
+                nodeKey = key
                 it.setPosition(0, 0, w, h)
                 val blur = 4f * density
-                val saturation = android.graphics.ColorMatrix().apply { setSaturation(0.80f) }
+                val saturation = android.graphics.ColorMatrix().apply { setSaturation(1.35f) }
+                val offset = 1.5f * density
                 it.setRenderEffect(
                     RenderEffect.createChainEffect(
-                        RenderEffect.createColorFilterEffect(
-                            android.graphics.ColorMatrixColorFilter(saturation)
-                        ),
-                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+                        RenderEffect.createOffsetEffect(offset, offset),
+                        RenderEffect.createChainEffect(
+                            RenderEffect.createColorFilterEffect(
+                                android.graphics.ColorMatrixColorFilter(saturation)
+                            ),
+                            RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+                        )
                     )
                 )
                 val c = it.beginRecording(w, h)
-                val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                // ティント面
-                p.color = Color.argb(
-                    (variant.alpha * 255).toInt(),
-                    Color.red(tint), Color.green(tint), Color.blue(tint)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                // オフセットで縁が欠けないよう、背後像を少し広げて描く
+                val expand = 4f * density
+                val src = Rect(
+                    ((backdropOriginX - expand) * backdropScale).toInt(),
+                    ((backdropOriginY - expand) * backdropScale).toInt(),
+                    ((backdropOriginX + w + expand) * backdropScale).toInt(),
+                    ((backdropOriginY + h + expand) * backdropScale).toInt()
                 )
-                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
-                // 左上から差す光の塊(ぼかしで散らす)
-                p.color = Color.argb(0, 255, 255, 255)
-                c.drawOval(-w * 0.3f, -h * 0.9f, w * 0.75f, h * 0.55f, p)
-                p.color = Color.argb(0, 255, 255, 255)
-                c.drawOval(w * 0.45f, -h * 0.7f, w * 1.25f, h * 0.35f, p)
-                // 斜めの反射帯(ぼかしで柔らかくする)
-                p.color = Color.argb(if (night) 3 else 6, 255, 255, 255)
-                val band = android.graphics.Path().apply {
-                    moveTo(w * 0.08f, h.toFloat())
-                    lineTo(w * 0.42f, 0f)
-                    lineTo(w * 0.58f, 0f)
-                    lineTo(w * 0.24f, h.toFloat())
-                    close()
-                }
-                c.drawPath(band, p)
-                p.color = Color.argb(0, 255, 255, 255)
-                val band2 = android.graphics.Path().apply {
-                    moveTo(w * 0.62f, h.toFloat())
-                    lineTo(w * 0.86f, 0f)
-                    lineTo(w * 0.94f, 0f)
-                    lineTo(w * 0.70f, h.toFloat())
-                    close()
-                }
-                c.drawPath(band2, p)
-                // ティントの重ね: 上は淡く、下は深い色をもう1層
-                p.shader = LinearGradient(
-                    0f, 0f, 0f, h.toFloat(),
-                    Color.argb(if (night) 6 else 9, 255, 255, 255),
-                    Color.argb(if (night) 20 else 12, 24, 84, 170),
-                    Shader.TileMode.CLAMP
-                )
-                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
-                p.shader = null
-                // Aero風の斜め反射帯ペア: 広い帯に細い筋を寄り添わせる
-                p.color = Color.argb(0, 255, 255, 255)
-                val stripe = android.graphics.Path().apply {
-                    moveTo(w * 0.02f, h.toFloat())
-                    lineTo(w * 0.34f, 0f)
-                    lineTo(w * 0.50f, 0f)
-                    lineTo(w * 0.18f, h.toFloat())
-                    close()
-                }
-                c.drawPath(stripe, p)
-                p.color = Color.argb(0, 255, 255, 255)
-                val stripeThin = android.graphics.Path().apply {
-                    moveTo(w * 0.20f, h.toFloat())
-                    lineTo(w * 0.52f, 0f)
-                    lineTo(w * 0.56f, 0f)
-                    lineTo(w * 0.24f, h.toFloat())
-                    close()
-                }
-                c.drawPath(stripeThin, p)
-                // 内側の影: 下端と右端を沈めて面取りの厚みを出す
-                p.shader = LinearGradient(
-                    0f, h * 0.55f, 0f, h.toFloat(),
-                    Color.TRANSPARENT,
-                    Color.argb(if (night) 16 else 12, 16, 44, 96),
-                    Shader.TileMode.CLAMP
-                )
-                c.drawRect(0f, h * 0.55f, w.toFloat(), h.toFloat(), p)
-                p.shader = LinearGradient(
-                    w * 0.82f, 0f, w.toFloat(), 0f,
-                    Color.TRANSPARENT,
-                    Color.argb(0, 16, 44, 96),
-                    Shader.TileMode.CLAMP
-                )
-                c.drawRect(w * 0.82f, 0f, w.toFloat(), h.toFloat(), p)
-                p.shader = null
+                val dst = RectF(-expand, -expand, w + expand, h + expand)
+                c.drawBitmap(bmp, src, dst, p)
                 it.endRecording()
             }
             canvas.save()
@@ -276,6 +282,8 @@ class GlassDrawable(
             }
             canvas.translate(rect.left, rect.top)
             canvas.drawRenderNode(n)
+            canvas.translate(-rect.left, -rect.top)
+            drawTintAndSheen(canvas, rect, radius)
             canvas.restore()
             true
         } catch (e: Exception) {
@@ -287,97 +295,105 @@ class GlassDrawable(
     private fun drawGlBitmap(canvas: Canvas, rect: RectF, radius: Float): Boolean {
         val w = rect.width().toInt().coerceAtLeast(1)
         val h = rect.height().toInt().coerceAtLeast(1)
-        val bmp = glBitmap?.takeIf { glW == w && glH == h } ?: GlassGlRenderer.render(
+        val cached = glBitmap?.takeIf {
+            glW == w && glH == h && glBackdrop === backdrop
+        }
+        val bmp = cached ?: GlassGlRenderer.render(
             w, h,
             Color.red(tint) / 255f, Color.green(tint) / 255f,
             Color.blue(tint) / 255f, variant.alpha,
-            radius, night
-        )?.also { glBitmap = it; glW = w; glH = h } ?: return false
-        canvas.drawBitmap(bmp, null, rect, paint)
-        return true
-    }
-
-    /** 縮退: 同じ色味のグラデーション+反射帯だけを描く */
-    private fun drawFallback(canvas: Canvas, rect: RectF, radius: Float) {
-        val top = Color.argb(
-            (variant.alpha * 255).toInt(),
-            Color.red(tint), Color.green(tint), Color.blue(tint)
-        )
-        val bottom = Color.argb(
-            (variant.alpha * 0.72f * 255).toInt(),
-            Color.red(tint), Color.green(tint), Color.blue(tint)
-        )
-        paint.shader = LinearGradient(
-            rect.left, rect.top, rect.left, rect.bottom,
-            top, bottom, Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        paint.shader = null
-        // 斜めの反射帯
-        paint.color = Color.argb(if (night) 3 else 6, 255, 255, 255)
-        val band = android.graphics.Path().apply {
-            moveTo(rect.left + rect.width() * 0.08f, rect.bottom)
-            lineTo(rect.left + rect.width() * 0.42f, rect.top)
-            lineTo(rect.left + rect.width() * 0.58f, rect.top)
-            lineTo(rect.left + rect.width() * 0.24f, rect.bottom)
-            close()
-        }
+            radius, night, density,
+            backdrop, glRenderOriginX, glRenderOriginY, backdropScale
+        )?.also {
+            glBitmap = it; glW = w; glH = h; glBackdrop = backdrop
+            glRenderedOriginX = glRenderOriginX
+            glRenderedOriginY = glRenderOriginY
+        } ?: return false
+        // ドロワーのスライド中は、最終位置で描いた面を現在位置との差分だけ
+        // ずらして貼り、背後像が画面に対して静止して見えるようにする
+        val dx = glRenderedOriginX - backdropOriginX
+        val dy = glRenderedOriginY - backdropOriginY
         canvas.save()
-        if (radius > 0f) {
+        if (radius > 0f || dx != 0f || dy != 0f) {
             val clip = android.graphics.Path().apply {
                 addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
             }
             canvas.clipPath(clip)
         }
-        canvas.drawPath(band, paint)
-        // 細い筋を寄り添わせたAero風の反射帯ペア
-        paint.color = Color.argb(0, 255, 255, 255)
-        val thin = android.graphics.Path().apply {
-            moveTo(rect.left + rect.width() * 0.26f, rect.bottom)
-            lineTo(rect.left + rect.width() * 0.60f, rect.top)
-            lineTo(rect.left + rect.width() * 0.64f, rect.top)
-            lineTo(rect.left + rect.width() * 0.30f, rect.bottom)
-            close()
-        }
-        canvas.drawPath(thin, paint)
-        // 内側の影(下端)
+        val dst = RectF(rect.left + dx, rect.top + dy, rect.right + dx, rect.bottom + dy)
+        canvas.drawBitmap(bmp, null, dst, paint)
+        canvas.restore()
+        return true
+    }
+
+    /** ティント面と上端から中ほどへ抜ける縦光沢(SKILLの--glass-sheen) */
+    private fun drawTintAndSheen(canvas: Canvas, rect: RectF, radius: Float) {
+        paint.shader = null
+        paint.color = Color.argb(
+            (variant.alpha * 255).toInt(),
+            Color.red(tint), Color.green(tint), Color.blue(tint)
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = LinearGradient(
-            rect.left, rect.top + rect.height() * 0.55f, rect.left, rect.bottom,
+            rect.left, rect.top, rect.left, rect.top + rect.height() * 0.48f,
+            Color.argb(if (night) 31 else 56, 255, 255, 255),
             Color.TRANSPARENT,
-            Color.argb(if (night) 16 else 12, 16, 44, 96),
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(rect, paint)
+        canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
-        canvas.restore()
+    }
+
+    /** ヘッダーの縮退: 環境光の上に純ティントと縦光沢だけを置く */
+    private fun drawChromeFallback(canvas: Canvas, rect: RectF, radius: Float) {
+        drawTintAndSheen(canvas, rect, radius)
+    }
+
+    /** 背後キャプチャが無いオーバーレイの縮退: 不透明等価色+縦光沢 */
+    private fun drawOpaqueFallback(canvas: Canvas, rect: RectF, radius: Float) {
+        paint.shader = null
+        paint.color = opaqueEquivalent
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.top + rect.height() * 0.48f,
+            Color.argb(if (night) 31 else 56, 255, 255, 255),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
     }
 
     /**
-     * 二重の縁取りと面取り(Aeroのウィンドウ枠)。
-     * 外側に引き締まった縁、内側に白いハイライトを回し、
-     * 光源(左上)側は明るく、影側(右下)は内側の影で沈める。
+     * ガラス板の断面。外縁は暗く引き締め、光側(上・左)の内側にだけ
+     * 1dpのハイライト、影側(下・右)の内側にごく淡い沈みを置く。
+     * 全周を白く光らせると金属フレームに見えるため、光は片側だけにする。
      */
     private fun drawEdges(canvas: Canvas, rect: RectF, radius: Float) {
         val w = (1f * density).coerceAtLeast(1f)
         edgePaint.strokeWidth = w
-        // 外側の縁(全周)。ヘッダーは上下だけが画面端に接するので線で引く
-        edgePaint.color = edge
-        if (variant == Variant.PANEL || variant == Variant.DIALOG || variant == Variant.SELECTED) {
-            val outer = RectF(rect.left + w / 2, rect.top + w / 2, rect.right - w / 2, rect.bottom - w / 2)
+        // 外縁(引き締め色)
+        edgePaint.color = if (night) 0x7306101E else 0x661E3A64
+        if (variant == Variant.PANEL || variant == Variant.DIALOG) {
+            val outer = RectF(
+                rect.left + w / 2, rect.top + w / 2,
+                rect.right - w / 2, rect.bottom - w / 2
+            )
             canvas.drawRoundRect(outer, radius, radius, edgePaint)
         } else {
             canvas.drawLine(rect.left, rect.top + w / 2, rect.right, rect.top + w / 2, edgePaint)
-            canvas.drawLine(rect.left, rect.bottom - w / 2, rect.right, rect.bottom - w / 2, edgePaint)
+            canvas.drawLine(
+                rect.left, rect.bottom - w / 2, rect.right, rect.bottom - w / 2, edgePaint
+            )
             if (variant == Variant.DRAWER) {
-                canvas.drawLine(rect.left + w / 2, rect.top, rect.left + w / 2, rect.bottom, edgePaint)
+                // 右ドロワーの露出縁(左縁)は光側。外線で引き締める
+                canvas.drawLine(
+                    rect.left + w / 2, rect.top, rect.left + w / 2, rect.bottom, edgePaint
+                )
             }
         }
-        // 内側のハイライト(上端と左端=光側)。高度ガラスでは
-        // テカらないよう alpha を落とし、縁の質感だけ残す(5.5.14)
-        edgePaint.color = Color.argb(
-            (Color.alpha(edgeHighlight) * 0.45f).toInt(),
-            Color.red(edgeHighlight), Color.green(edgeHighlight), Color.blue(edgeHighlight)
-        )
+        // 光側の内側ハイライト(上端、ヘッダー以外は左端も)
+        edgePaint.color = if (night) 0x5998D0FF else 0xB8FFFFFF.toInt()
         canvas.drawLine(
             rect.left + radius, rect.top + w * 1.5f,
             rect.right - radius, rect.top + w * 1.5f, edgePaint
@@ -388,13 +404,13 @@ class GlassDrawable(
                 rect.left + w * 1.5f, rect.bottom - radius, edgePaint
             )
         }
-        // 内側の影(下端と右端=影側)。面取りの厚み
-        edgePaint.color = Color.argb(if (night) 48 else 38, 16, 44, 96)
+        // 影側の内側の沈み(下端、パネル/ダイアログは右端も)。ごく淡く
+        edgePaint.color = if (night) 0x4D040A14 else 0x1F1E3A64
         canvas.drawLine(
             rect.left + radius, rect.bottom - w * 1.5f,
             rect.right - radius, rect.bottom - w * 1.5f, edgePaint
         )
-        if (variant == Variant.PANEL || variant == Variant.DIALOG || variant == Variant.SELECTED) {
+        if (variant == Variant.PANEL || variant == Variant.DIALOG) {
             canvas.drawLine(
                 rect.right - w * 1.5f, rect.top + radius,
                 rect.right - w * 1.5f, rect.bottom - radius, edgePaint
@@ -415,22 +431,32 @@ class GlassDrawable(
 
     override fun onBoundsChange(bounds: Rect) {
         node = null
+        nodeKey = null
         glBitmap = null
+        glBackdrop = null
     }
 
     companion object {
+        /** 背後キャプチャの縮小率。ぼかし前提なので半分で足りる */
+        const val BACKDROP_SCALE = 0.5f
+
         /**
-         * ティント+反射帯+粒状感。白濁させず、透明感と色を残す。
-         * saturate相当として、輝度から離れる方向へ色を押し出す。
+         * 背後像がある面: 9タップぼかし + saturate(1.35) + 縁ベベル屈折。
+         * 背後像が無い枠: 純ティント + 縦光沢。斜め反射帯は描かない。
          */
         private const val AGSL = """
             uniform float2 size;
             uniform float4 tint;
             uniform float radius;
             uniform float dark;
+            uniform float hasBackdrop;
+            uniform float density;
+            uniform float backdropScale;
+            uniform shader backdrop;
 
-            float hash(float2 p) {
-                return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+            // Interleaved Gradient Noise(霜の粒状感)
+            float ign(float2 p) {
+                return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
             }
 
             float roundedBox(float2 p, float2 b, float r) {
@@ -438,72 +464,93 @@ class GlassDrawable(
                 return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
             }
 
+            // 面取りの傾き: 縁で急、内側へ円弧状に寝ていくプロファイル
+            float bevelSlope(float distInside, float bevelW) {
+                if (distInside >= bevelW) return 0.0;
+                float t = clamp(distInside / bevelW, 0.0, 1.0);
+                float u = 1.0 - t;
+                float circ = u / sqrt(max(1.0 - u * u, 0.045));
+                float smoothSlope = 2.0 * u * u * t * 3.2;
+                return clamp(circ * 0.72 + smoothSlope * 0.28, 0.0, 3.6);
+            }
+
+            float3 sampleBlurred(float2 c, float blur) {
+                float3 bg = float3(0.0);
+                bg += backdrop.eval(c).rgb * 0.20;
+                bg += backdrop.eval(c + float2(blur, 0.0)).rgb * 0.10;
+                bg += backdrop.eval(c - float2(blur, 0.0)).rgb * 0.10;
+                bg += backdrop.eval(c + float2(0.0, blur)).rgb * 0.10;
+                bg += backdrop.eval(c - float2(0.0, blur)).rgb * 0.10;
+                bg += backdrop.eval(c + float2(blur, blur) * 0.7071).rgb * 0.10;
+                bg += backdrop.eval(c + float2(-blur, blur) * 0.7071).rgb * 0.10;
+                bg += backdrop.eval(c + float2(blur, -blur) * 0.7071).rgb * 0.10;
+                bg += backdrop.eval(c - float2(blur, blur) * 0.7071).rgb * 0.10;
+                return bg;
+            }
+
             half4 main(float2 coord) {
                 float2 uv = coord / size;
-                // 角丸マスク
                 float d = roundedBox(coord - size * 0.5, size * 0.5, radius);
                 float mask = 1.0 - smoothstep(-0.75, 0.75, d);
                 if (mask <= 0.0) return half4(0.0);
 
-                // 彩度を落とす: 輝度へ寄せて淡く澄んだ色にする
-                float lum = dot(tint.rgb, float3(0.299, 0.587, 0.114));
-                float3 col = clamp(lum + (tint.rgb - lum) * 0.80, 0.0, 1.0);
+                // 上端から中ほどへ抜ける縦光沢(--glass-sheen)
+                float sheen = pow(max(0.0, 1.0 - uv.y / 0.48), 1.6)
+                    * mix(0.22, 0.12, dark);
+                float grain = (ign(coord) - 0.5) * 0.006;
 
-                // ティントの重ね: 上は淡く白寄り、下は深いティントをもう1層
-                col = mix(col, float3(1.0), max(0.0, 1.0 - uv.y / 0.45) * mix(0.10, 0.05, dark));
-                col = mix(col, col * float3(0.72, 0.86, 1.08), uv.y * mix(0.04, 0.05, dark));
-                // 上が明るく下が沈む縦グラデーション
-                float grad = 1.0;
-                col *= grad;
+                if (hasBackdrop < 0.5) {
+                    // 枠: 環境光の上に純ティントと縦光沢だけを置く
+                    float a = sheen + tint.a * (1.0 - sheen);
+                    float3 col = (float3(1.0) * sheen
+                        + tint.rgb * tint.a * (1.0 - sheen)) / max(a, 0.001);
+                    col = clamp(col + grain, 0.0, 1.0);
+                    return half4(half3(col * a * mask), half(a * mask));
+                }
 
-                // 左上から差す柔らかい光
-                float glow = exp(-2.6 * length((uv - float2(0.18, -0.25)) * float2(1.0, 1.6)));
-                col += glow * 0.0;
+                // 面取り屈折: 縁から12dp以内だけ、スネルの法則(IOR 1.52)で
+                // 背後像を内側へずらす。中央部は歪ませず、文字の背後を
+                // 乱さない(SKILL 4-8)。ベベル内ではぼかしを弱め、屈折した
+                // 縁の像を少しシャープに残す
+                float distInside = max(-d, 0.0);
+                float bevelW = 12.0 * density;
+                float bevelZone = 1.0 - smoothstep(0.0, bevelW * 1.15, distInside);
+                float slope = bevelSlope(distInside, bevelW);
+                float2 nearest = clamp(coord, float2(radius), size - float2(radius));
+                float2 outward = coord - nearest;
+                float2 dir = length(outward) > 0.001
+                    ? normalize(outward)
+                    : normalize(coord - size * 0.5 + float2(0.0001));
+                float3 n = normalize(float3(-dir * slope * 0.85, 1.0));
+                float3 r = refract(float3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
+                float2 refractOffset = r.xy * 14.0 * density;
+                float blur = 4.0 * density * (1.0 - 0.35 * bevelZone);
 
-                // 斜めの反射帯。屈折っぽく帯をわずかに歪ませる
-                float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
-                           + sin(uv.x * 14.0) * 0.006;
-                float bandPos = uv.x * 0.72 + uv.y * 0.28 + warp;
-                // Aero風の斜め反射帯ペア: 広い帯+寄り添う細い筋。
-                // 反射部分は少し白く不透明にする
-                float band = exp(-42.0 * pow(bandPos - 0.34, 2.0));
-                col += band * mix(0.022, 0.012, dark);
-                float stripe = exp(-420.0 * pow(bandPos - 0.455, 2.0));
-                col += stripe * 0.0;
-                float band2 = exp(-90.0 * pow(bandPos - 0.80, 2.0));
-                col += band2 * 0.0;
+                // 色収差(3バンド): 波長で屈折率が違う分だけずらし量を変える
+                float3 bg = float3(
+                    sampleBlurred(coord + refractOffset * 0.85, blur).r,
+                    sampleBlurred(coord + refractOffset, blur).g,
+                    sampleBlurred(coord + refractOffset * 1.15, blur).b
+                );
 
-                // コースティクス風の淡い光の溜まり
-                float caustic = pow(abs(sin(uv.x * 12.0 + sin(uv.y * 8.0) * 1.6)
-                                      * sin(uv.y * 10.0 + sin(uv.x * 6.0) * 1.4)), 3.0);
-                col += caustic * 0.0;
+                // saturate(1.35): 背後像の彩度をブーストしてカラーガラスにする
+                float lum = dot(bg, float3(0.299, 0.587, 0.114));
+                bg = clamp(lum + (bg - lum) * 1.35, 0.0, 1.0);
 
-                // 縁のフレネル光と、縁での色収差
-                float edgeGlow = smoothstep(14.0, 0.0, -d);
-                col += edgeGlow * 0.0;
-                
-                
+                // Beer-Lambert吸収: 光路が長いベベルほどティント色に寄る
+                float opticalLen = 1.0 + bevelZone * 0.5;
+                bg *= exp(-((float3(1.0) - tint.rgb) * 0.18 * opticalLen));
 
-                // すりガラスの粒状感(ごく弱く)
-                float grain = hash(floor(coord)) - 0.5;
-                col += grain * 0.006;
+                float3 col = mix(bg, tint.rgb, tint.a);
+                col = mix(col, float3(1.0), sheen);
 
-                // 内側の影と面取り: 下端・右端を沈め、上端・左端を光らせる
-                float innerBottom = smoothstep(18.0, 0.0, size.y - coord.y);
-                float innerRight = smoothstep(14.0, 0.0, size.x - coord.x);
-                col *= 1.0 - innerBottom * mix(0.03, 0.04, dark);
-                col *= 1.0 - innerRight * 0.0;
-                float innerLeft = smoothstep(10.0, 0.0, coord.x);
-                col += innerLeft * 0.0;
+                // Schlickフレネル: 斜めに見る縁だけ淡く白む
+                float ndv = max(n.z, 0.0);
+                float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0001), 5.0);
+                col = mix(col, float3(1.0), fresnel * 0.30 * bevelZone);
 
-                float a = tint.a * mask;
-                a = max(a, (band * 0.05) * mask);
-                // 上端のハイライトで縁を立てる
-                float topEdge = 1.0 - smoothstep(0.0, 2.0, coord.y);
-                col = mix(col, float3(1.0), topEdge * 0.0);
-                a = max(a, 0.0);
-
-                return half4(half3(col * a), half(a));
+                col = clamp(col + grain, 0.0, 1.0);
+                return half4(half3(col * mask), half(mask));
             }
         """
     }

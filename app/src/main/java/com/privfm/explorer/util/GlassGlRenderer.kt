@@ -17,9 +17,13 @@ import java.nio.ByteOrder
  * GLSurfaceView/TextureViewを重ねるとタッチ処理とスクロール性能を壊すため、
  * 静的な面(ヘッダー・ドロワー・パネル等)の分だけEGLのオフスクリーン
  * (pbuffer)で1回描いてBitmap化し、通常のDrawableとして貼る。
- * 背後のぼかしはRenderEffectなしではできないので、そこは寄せられない。
- * 代わりに屈折っぽい帯の歪み・反射・粒状感・縁のフレネル光を
- * フラグメントシェーダーで描く。失敗したらnullを返し軽量ガラスへ縮退する。
+ * オーバーレイには開く瞬間の背後キャプチャをテクスチャとして渡し、
+ * ぼかし(4dp)+saturate(1.35)+面取り屈折(スネルの法則、IOR 1.52、
+ * 12dpベベル、3バンド色収差、弱いフレネルとBeer-Lambert吸収)を描く
+ * (5.5.15)。屈折の考え方はGemini作HTMLプロトタイプから選別して
+ * 取り入れたもので、斜め反射帯・GGX鏡面は採用していない。
+ * 背後像が無い枠は純ティント+縦光沢だけにする。斜め反射帯は描かない。
+ * 失敗したらnullを返し縮退する。
  */
 object GlassGlRenderer {
 
@@ -28,10 +32,15 @@ object GlassGlRenderer {
         height: Int,
         tintR: Float, tintG: Float, tintB: Float, alpha: Float,
         radius: Float,
-        dark: Boolean
+        dark: Boolean,
+        density: Float = 1f,
+        backdrop: Bitmap? = null,
+        backdropOriginX: Float = 0f,
+        backdropOriginY: Float = 0f,
+        backdropScale: Float = 0.5f
     ): Bitmap? {
         if (width <= 0 || height <= 0) return null
-        val scale = minOf(1f, 1024f / maxOf(width, height))
+        val scale = minOf(1f, 512f / maxOf(width, height))
         val w = (width * scale).toInt().coerceAtLeast(1)
         val h = (height * scale).toInt().coerceAtLeast(1)
         var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -81,6 +90,48 @@ object GlassGlRenderer {
             )
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "radius"), radius * scale)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "dark"), if (dark) 1f else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "density"), density * scale)
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "hasBackdrop"),
+                if (backdrop != null) 1f else 0f
+            )
+            GLES20.glUniform2f(
+                GLES20.glGetUniformLocation(program, "backdropOrigin"),
+                backdropOriginX, backdropOriginY
+            )
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "backdropScale"), backdropScale
+            )
+            GLES20.glUniform2f(
+                GLES20.glGetUniformLocation(program, "backdropSize"),
+                (backdrop?.width ?: 1).toFloat(), (backdrop?.height ?: 1).toFloat()
+            )
+            GLES20.glUniform2f(
+                GLES20.glGetUniformLocation(program, "surfaceSize"),
+                width.toFloat(), height.toFloat()
+            )
+            var textureId = 0
+            if (backdrop != null) {
+                val textures = IntArray(1)
+                GLES20.glGenTextures(1, textures, 0)
+                textureId = textures[0]
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                GLES20.glTexParameteri(
+                    GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR
+                )
+                GLES20.glTexParameteri(
+                    GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR
+                )
+                GLES20.glTexParameteri(
+                    GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE
+                )
+                GLES20.glTexParameteri(
+                    GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE
+                )
+                android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, backdrop, 0)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "backdrop"), 0)
+            }
             val verts = floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f)
             val buffer = ByteBuffer.allocateDirect(verts.size * 4)
                 .order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -91,6 +142,9 @@ object GlassGlRenderer {
             GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, buffer)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
             GLES20.glFinish()
+            if (textureId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+            }
 
             val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
             GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
@@ -149,78 +203,113 @@ object GlassGlRenderer {
         void main() { gl_Position = vec4(pos, 0.0, 1.0); }
     """
 
-    // AGSL版と同じ意図のGLSL ES 1.00版。背後のぼかしだけは無い。
+    // AGSL版と同じ意図のGLSL ES 1.00版。背後像のぼかし+彩度+縁屈折。
     private const val FRAG = """
         precision mediump float;
         uniform vec2 size;
         uniform vec4 tint;
         uniform float radius;
         uniform float dark;
+        uniform float density;
+        uniform float hasBackdrop;
+        uniform vec2 backdropOrigin;
+        uniform float backdropScale;
+        uniform vec2 backdropSize;
+        uniform vec2 surfaceSize;
+        uniform sampler2D backdrop;
 
-        float hash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        float ign(vec2 p) {
+            return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
         }
         float roundedBox(vec2 p, vec2 b, float r) {
             vec2 q = abs(p) - b + r;
             return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         }
+        float bevelSlope(float distInside, float bevelW) {
+            if (distInside >= bevelW) return 0.0;
+            float t = clamp(distInside / bevelW, 0.0, 1.0);
+            float u = 1.0 - t;
+            float circ = u / sqrt(max(1.0 - u * u, 0.045));
+            float smoothSlope = 2.0 * u * u * t * 3.2;
+            return clamp(circ * 0.72 + smoothSlope * 0.28, 0.0, 3.6);
+        }
+        vec3 sampleBackdrop(vec2 surfaceCoord) {
+            vec2 bmp = (backdropOrigin + surfaceCoord) * backdropScale;
+            vec2 uv = vec2(bmp.x / backdropSize.x, 1.0 - bmp.y / backdropSize.y);
+            return texture2D(backdrop, uv).rgb;
+        }
+        vec3 sampleBlurred(vec2 c, float blur) {
+            vec3 bg = vec3(0.0);
+            bg += sampleBackdrop(c) * 0.20;
+            bg += sampleBackdrop(c + vec2(blur, 0.0)) * 0.10;
+            bg += sampleBackdrop(c - vec2(blur, 0.0)) * 0.10;
+            bg += sampleBackdrop(c + vec2(0.0, blur)) * 0.10;
+            bg += sampleBackdrop(c - vec2(0.0, blur)) * 0.10;
+            bg += sampleBackdrop(c + vec2(blur, blur) * 0.7071) * 0.10;
+            bg += sampleBackdrop(c + vec2(-blur, blur) * 0.7071) * 0.10;
+            bg += sampleBackdrop(c + vec2(blur, -blur) * 0.7071) * 0.10;
+            bg += sampleBackdrop(c - vec2(blur, blur) * 0.7071) * 0.10;
+            return bg;
+        }
         void main() {
             vec2 coord = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+            // 面の実寸座標へ戻す(オフスクリーンは最大512pxへ縮小済み)
+            vec2 surfaceCoord = coord / size * surfaceSize;
             vec2 uv = coord / size;
             float d = roundedBox(coord - size * 0.5, size * 0.5, radius);
             float mask = 1.0 - smoothstep(-0.75, 0.75, d);
             if (mask <= 0.0) { gl_FragColor = vec4(0.0); return; }
 
-            float lum = dot(tint.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 col = clamp(lum + (tint.rgb - lum) * 0.80, 0.0, 1.0);
-            col = mix(col, vec3(1.0), max(0.0, 1.0 - uv.y / 0.45) * mix(0.10, 0.05, dark));
-            col = mix(col, col * vec3(0.72, 0.86, 1.08), uv.y * mix(0.04, 0.05, dark));
-            col *= 1.0;
-            col *= mix(1.03, 1.0, dark);
+            float sheen = pow(max(0.0, 1.0 - uv.y / 0.48), 1.6)
+                * mix(0.22, 0.12, dark);
+            float grain = (ign(coord) - 0.5) * 0.006;
 
-            float glow = exp(-2.6 * length((uv - vec2(0.18, -0.25)) * vec2(1.0, 1.6)));
-            col += glow * 0.0;
+            if (hasBackdrop < 0.5) {
+                float a = sheen + tint.a * (1.0 - sheen);
+                vec3 col = (vec3(1.0) * sheen
+                    + tint.rgb * tint.a * (1.0 - sheen)) / max(a, 0.001);
+                col = clamp(col + grain, 0.0, 1.0);
+                gl_FragColor = vec4(col * a * mask, a * mask);
+                return;
+            }
 
-            // 屈折っぽく帯を歪ませる
-            float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
-                       + sin(uv.x * 14.0) * 0.006;
-            float bandPos = uv.x * 0.72 + uv.y * 0.28 + warp;
-            // Aero風の斜め反射帯ペア: 広い帯+寄り添う細い筋
-            float band = exp(-42.0 * pow(bandPos - 0.34, 2.0));
-            col += band * mix(0.022, 0.012, dark);
-            float stripe = exp(-420.0 * pow(bandPos - 0.455, 2.0));
-            col += stripe * 0.0;
-            float band2 = exp(-90.0 * pow(bandPos - 0.80, 2.0));
-            col += band2 * 0.0;
+            // 面取り屈折: 縁から12dp以内だけスネルの法則(IOR 1.52)で
+            // 背後像をずらす。densityは描画縮小率込みなので、実寸座標へ
+            // 戻す係数で割る
+            float toSurface = 1.0 / max(size.x / surfaceSize.x, 0.001);
+            float distInside = max(-d, 0.0);
+            float bevelW = 12.0 * density;
+            float bevelZone = 1.0 - smoothstep(0.0, bevelW * 1.15, distInside);
+            float slope = bevelSlope(distInside, bevelW);
+            vec2 nearest = clamp(coord, vec2(radius), size - vec2(radius));
+            vec2 outward = coord - nearest;
+            vec2 dir = length(outward) > 0.001
+                ? normalize(outward)
+                : normalize(coord - size * 0.5 + vec2(0.0001));
+            vec3 n = normalize(vec3(-dir * slope * 0.85, 1.0));
+            vec3 r = refract(vec3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
+            vec2 refractOffset = r.xy * 14.0 * density * toSurface;
+            float blur = 4.0 * density * toSurface * (1.0 - 0.35 * bevelZone);
 
-            // コースティクス風の淡い光の溜まり
-            float caustic = pow(abs(sin(uv.x * 12.0 + sin(uv.y * 8.0) * 1.6)
-                                  * sin(uv.y * 10.0 + sin(uv.x * 6.0) * 1.4)), 3.0);
-            col += caustic * 0.0;
+            // 色収差(3バンド)
+            vec3 bg = vec3(
+                sampleBlurred(surfaceCoord + refractOffset * 0.85, blur).r,
+                sampleBlurred(surfaceCoord + refractOffset, blur).g,
+                sampleBlurred(surfaceCoord + refractOffset * 1.15, blur).b
+            );
 
-            // 縁のフレネル光と色収差
-            float edge = smoothstep(14.0, 0.0, -d);
-            col += edge * 0.0;
-            
-            
+            float lum = dot(bg, vec3(0.299, 0.587, 0.114));
+            bg = clamp(lum + (bg - lum) * 1.35, 0.0, 1.0);
+            float opticalLen = 1.0 + bevelZone * 0.5;
+            bg *= exp(-((vec3(1.0) - tint.rgb) * 0.18 * opticalLen));
 
-            float grain = hash(floor(coord)) - 0.5;
-            col += grain * 0.006;
-
-            // 内側の影と面取り
-            float innerBottom = smoothstep(18.0, 0.0, size.y - coord.y);
-            float innerRight = smoothstep(14.0, 0.0, size.x - coord.x);
-            col *= 1.0 - innerBottom * mix(0.03, 0.04, dark);
-            col *= 1.0 - innerRight * 0.0;
-            float innerLeft = smoothstep(10.0, 0.0, coord.x);
-            col += innerLeft * 0.0;
-
-            float a = tint.a * mask;
-            a = max(a, (band * 0.05) * mask);
-            float topEdge = 1.0 - smoothstep(0.0, 2.0, coord.y);
-            col = mix(col, vec3(1.0), topEdge * 0.0);
-            a = max(a, 0.0);
-            gl_FragColor = vec4(col * a, a);
+            vec3 col = mix(bg, tint.rgb, tint.a);
+            col = mix(col, vec3(1.0), sheen);
+            float ndv = max(n.z, 0.0);
+            float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0001), 5.0);
+            col = mix(col, vec3(1.0), fresnel * 0.30 * bevelZone);
+            col = clamp(col + grain, 0.0, 1.0);
+            gl_FragColor = vec4(col * mask, mask);
         }
     """
 }

@@ -2,6 +2,7 @@
 package com.privfm.explorer.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.view.View
 import android.widget.LinearLayout
@@ -32,7 +33,10 @@ object ViewSortPanel {
         sortAscending: Boolean,
         onHiddenChanged: (Boolean) -> Unit,
         onSortChanged: (SortMode, Boolean) -> Unit,
-        onViewModeChanged: (ViewMode) -> Unit
+        onViewModeChanged: (ViewMode) -> Unit,
+        backdrop: Bitmap? = null,
+        backdropOriginX: Float = 0f,
+        backdropOriginY: Float = 0f
     ): View {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -42,18 +46,33 @@ object ViewSortPanel {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(16))
             if (AppPreferences.glassMode == GlassMode.ADVANCED && GlassTheme.advancedSupported) {
-                background = GlassDrawable(context, GlassDrawable.Variant.PANEL)
+                background = GlassDrawable(
+                    context, GlassDrawable.Variant.PANEL,
+                    backdrop = backdrop,
+                    backdropOriginX = backdropOriginX,
+                    backdropOriginY = backdropOriginY
+                )
             } else {
                 setBackgroundResource(R.drawable.bg_panel_popup)
             }
-            elevation = dp(12).toFloat()
+            elevation = dp(
+                if (AppPreferences.glassMode == GlassMode.ADVANCED) 8 else 12
+            ).toFloat()
         }
+        val headings = mutableListOf<TextView>()
         fun heading(text: String) = TextView(context).apply {
             this.text = text
             textSize = 15f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(4))
-        }
+            if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+                setTextColor(
+                    androidx.core.content.ContextCompat.getColor(
+                        context, R.color.text_on_chrome
+                    )
+                )
+            }
+        }.also { headings += it }
         fun choiceRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
             val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
             labels.forEachIndexed { index, label ->
@@ -61,6 +80,13 @@ object ViewSortPanel {
                     text = label
                     id = index + 1
                     isChecked = index == selected
+                    if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+                        setTextColor(
+                            androidx.core.content.ContextCompat.getColor(
+                                context, R.color.text_primary
+                            )
+                        )
+                    }
                 })
             }
             group.setOnCheckedChangeListener { _, checkedId -> onPick(checkedId - 1) }
@@ -79,6 +105,13 @@ object ViewSortPanel {
             MaterialSwitch(context).apply {
                 text = "隠しファイルを表示"
                 isChecked = AppPreferences.showHiddenFiles
+                if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+                    setTextColor(
+                        androidx.core.content.ContextCompat.getColor(
+                            context, R.color.text_primary
+                        )
+                    )
+                }
                 setOnCheckedChangeListener { _, checked ->
                     AppPreferences.showHiddenFiles = checked
                     onHiddenChanged(checked)
@@ -99,7 +132,9 @@ object ViewSortPanel {
             onSortChanged(currentSort, currentAscending)
         }
         if (AppPreferences.glassMode == GlassMode.ADVANCED) {
-            GlassTheme.applyTextGlow(layout)
+            // 見出し・ラジオ・スイッチの短いラベル全般にハローを付ける
+            // (HTMLプロトタイプの .on-glass-text と同じ線引き)
+            GlassTheme.applyOnGlassText(layout)
         }
         return layout
     }

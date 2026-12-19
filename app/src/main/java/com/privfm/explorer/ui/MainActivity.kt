@@ -120,7 +120,24 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)
-        binding.drawerLayout.setScrimColor(getColor(R.color.scrim))
+        binding.drawerLayout.setScrimColor(
+            if (com.privfm.explorer.util.AppPreferences.glassMode ==
+                com.privfm.explorer.util.GlassMode.ADVANCED
+            ) {
+                // スクリムは背景の色味に寄せた低alpha(SKILL 4-5、0.3以下)
+                val night = (resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                if (night) 0x42050B16 else 0x2E1E3A64
+            } else {
+                getColor(R.color.scrim)
+            }
+        )
+        if (com.privfm.explorer.util.AppPreferences.glassMode ==
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) {
+            binding.toolbar.setNavigationIconTint(getColor(R.color.text_on_chrome))
+        }
         setSupportActionBar(binding.toolbar)
         // ヘッダー左端は戻る矢印(親階層へ)。タイトル領域(フォルダ名+親パス、
         // 右下の三角)はストレージ切替。メニューは右上のハンバーガーから右メニューとして開く。選択モード中のみ×に切り替わる。
@@ -362,6 +379,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
         menuInflater.inflate(if (selectionMode) R.menu.menu_selection else R.menu.menu_main, menu)
+        if (com.privfm.explorer.util.AppPreferences.glassMode ==
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) {
+            // 高度ガラスの枠上でアイコンが沈まないよう明暗を明示する
+            val tint = getColor(R.color.text_on_chrome)
+            for (i in 0 until menu.size()) {
+                menu.getItem(i).icon?.mutate()?.setTint(tint)
+            }
+        }
         if (isPickMode || isCreateDocumentMode) {
             // ピッカー経由では作成・貼り付け・特権要求などの操作を出さない
             // 右メニュー自体をロックしているので、トリガーのハンバーガーも出さない
@@ -411,6 +437,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_menu -> {
                 // 右上のハンバーガーから右メニューを開く(トリガーと出現方向の一致)
                 rebuildNavigationDrawerMenu()
+                prepareDrawerBackdrop()
                 binding.drawerLayout.openDrawer(binding.navigationView); true
             }
             R.id.action_view_sort -> { showViewSortPanel(); true }
@@ -480,14 +507,8 @@ class MainActivity : AppCompatActivity() {
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)?.let { header ->
             header.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
-            // 高度ガラスのときだけドロワーヘッダーもガラス面にする
-            if (com.privfm.explorer.util.AppPreferences.glassMode ==
-                com.privfm.explorer.util.GlassMode.ADVANCED
-            ) {
-                header.background = com.privfm.explorer.util.GlassDrawable(
-                    this, com.privfm.explorer.util.GlassDrawable.Variant.DRAWER
-                )
-            }
+            // ドロワーヘッダーは親ドロワーのガラス面をそのまま使う。
+            // 重ねて貼ると入れ子ガラスで濃度の継ぎ目ができる(SKILL 4-2)
         }
     }
 
@@ -601,6 +622,17 @@ class MainActivity : AppCompatActivity() {
      * 以前は下から出るシートで「上を押したのに下から出てくる」不一致があった。
      */
     private fun showViewSortPanel() {
+        val panelWidth = (340 * resources.displayMetrics.density).toInt()
+        val panelX = binding.toolbar.left + binding.toolbar.width - panelWidth -
+            (8 * resources.displayMetrics.density).toInt()
+        val panelY = binding.toolbar.bottom
+        val backdrop = if (com.privfm.explorer.util.AppPreferences.glassMode ==
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) {
+            com.privfm.explorer.util.GlassTheme.captureBackdrop(binding.root)
+        } else {
+            null
+        }
         val content = ViewSortPanel.build(
             context = this,
             sortMode = sortMode,
@@ -616,14 +648,19 @@ class MainActivity : AppCompatActivity() {
             onViewModeChanged = {
                 applyViewMode()
                 adapter.notifyDataSetChanged()
-            }
+            },
+            backdrop = backdrop,
+            backdropOriginX = panelX.toFloat(),
+            backdropOriginY = panelY.toFloat()
         )
-        val width = (340 * resources.displayMetrics.density).toInt()
+        val width = panelWidth
         val popup = android.widget.PopupWindow(
             content, width,
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true
         ).apply {
-            elevation = 12 * resources.displayMetrics.density
+            elevation = (if (com.privfm.explorer.util.AppPreferences.glassMode ==
+                com.privfm.explorer.util.GlassMode.ADVANCED
+            ) 8 else 12) * resources.displayMetrics.density
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
             isOutsideTouchable = true
         }
@@ -671,6 +708,10 @@ class MainActivity : AppCompatActivity() {
                 android.graphics.Color.blue(tint.color)
             )
             binding.root.setBackgroundColor(color)
+        } else if (AppPreferences.glassMode ==
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) {
+            binding.root.setBackgroundResource(R.drawable.bg_environment_advanced)
         } else {
             binding.root.setBackgroundResource(R.drawable.bg_environment)
         }
@@ -678,27 +719,22 @@ class MainActivity : AppCompatActivity() {
 
     /** テーマカラー設定をFABへ反映する(既定ではテーマの色のまま) */
     private fun applyAccentColor() {
-        if (!AppPreferences.isDefaultAccent) {
-            binding.fabCreate.backgroundTintList =
-                android.content.res.ColorStateList.valueOf(AppPreferences.accentColor)
+        // FABは実行ボタンとして輪郭をはっきり立たせる(SKILL 1)。
+        // 高度ガラスでも半透明化せず、内部の矩形や影が透ける事故を防ぐ
+        val base = if (AppPreferences.isDefaultAccent) {
+            androidx.core.content.ContextCompat.getColor(this, R.color.chrome_tint)
+        } else {
+            AppPreferences.accentColor
         }
-        // 高度ガラスではFABも半透明のティントにして、背後の気配を残す。
-        // 形とリップルはMaterialのまま壊さない
-        if (AppPreferences.glassMode == com.privfm.explorer.util.GlassMode.ADVANCED) {
-            val base = if (AppPreferences.isDefaultAccent) {
-                androidx.core.content.ContextCompat.getColor(this, R.color.chrome_tint)
-            } else {
-                AppPreferences.accentColor
-            }
-            val translucent = android.graphics.Color.argb(
-                190,
-                android.graphics.Color.red(base),
-                android.graphics.Color.green(base),
-                android.graphics.Color.blue(base)
+        binding.fabCreate.backgroundTintList =
+            android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.argb(
+                    255,
+                    android.graphics.Color.red(base),
+                    android.graphics.Color.green(base),
+                    android.graphics.Color.blue(base)
+                )
             )
-            binding.fabCreate.backgroundTintList =
-                android.content.res.ColorStateList.valueOf(translucent)
-        }
     }
 
     /** ツールバータイトルから起点ストレージを切り替える */
@@ -739,7 +775,99 @@ class MainActivity : AppCompatActivity() {
      * NavigationViewのメニューは、SAFブックマークが実行時に増減するため、
      * 静的なmenu XMLではなくコードから都度組み立て直す。
      */
+    /**
+     * 右ドロワーを開く直前に背後をキャプチャし、高度ガラスのぼかし+
+     * 縁屈折に使う。最終位置を原点として渡すので、スライド中も背後像が
+     * 画面に対して静止して見える。
+     */
+    private fun prepareDrawerBackdrop() {
+        if (com.privfm.explorer.util.AppPreferences.glassMode !=
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) return
+        val backdrop = com.privfm.explorer.util.GlassTheme.captureBackdrop(
+            binding.root, binding.navigationView
+        ) ?: return
+        val drawable = binding.navigationView.background as?
+            com.privfm.explorer.util.GlassDrawable
+            ?: com.privfm.explorer.util.GlassDrawable(
+                this, com.privfm.explorer.util.GlassDrawable.Variant.DRAWER
+            ).also { binding.navigationView.background = it }
+        val finalLeft = (binding.root.width - binding.navigationView.width)
+            .coerceAtLeast(0)
+        drawable.setBackdrop(backdrop, finalLeft.toFloat(), 0f)
+        // ドロワー内の操作ラベル等、短い文字全般にハローを付ける。
+        // メニュー項目のViewは表示時に作られるためpostで拾う
+        binding.navigationView.post {
+            com.privfm.explorer.util.GlassTheme.applyOnGlassText(binding.navigationView)
+        }
+    }
+
     private fun setupNavigationDrawer() {
+        if (com.privfm.explorer.util.AppPreferences.glassMode ==
+            com.privfm.explorer.util.GlassMode.ADVANCED
+        ) {
+            // 現在地は巨大なピルではなく、4dp角丸のクリアな光沢枠で示す(SKILL 5)
+            val density = resources.displayMetrics.density
+            val night = (resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val selected = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                if (night) {
+                    intArrayOf(0x663884E8, 0x4D245EB3)
+                } else {
+                    intArrayOf(0xCCE8FAFF.toInt(), 0xA8CBEBFF.toInt())
+                }
+            ).apply {
+                cornerRadius = 4f * density
+                setStroke(
+                    (1f * density).toInt().coerceAtLeast(1),
+                    if (night) 0xFF68B4FF.toInt() else 0xFF5CA4F4.toInt()
+                )
+            }
+            val itemBackground = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), selected)
+                addState(
+                    intArrayOf(),
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                )
+            }
+            binding.navigationView.itemBackground = itemBackground
+            binding.drawerLayout.addDrawerListener(
+                object : androidx.drawerlayout.widget.DrawerLayout.DrawerListener {
+                    override fun onDrawerSlide(drawerView: android.view.View, slideOffset: Float) {
+                        (binding.navigationView.background as?
+                            com.privfm.explorer.util.GlassDrawable)
+                            ?.setBackdropOrigin(
+                                binding.navigationView.left.toFloat(),
+                                binding.navigationView.top.toFloat()
+                            )
+                    }
+
+                    override fun onDrawerOpened(drawerView: android.view.View) {
+                        (binding.navigationView.background as?
+                            com.privfm.explorer.util.GlassDrawable)
+                            ?.setBackdropOrigin(
+                                binding.navigationView.left.toFloat(),
+                                binding.navigationView.top.toFloat()
+                            )
+                    }
+
+                    override fun onDrawerClosed(drawerView: android.view.View) = Unit
+
+                    override fun onDrawerStateChanged(newState: Int) {
+                        // 端スワイプで開き始めたら、その場で背後をキャプチャする
+                        if (newState ==
+                            androidx.drawerlayout.widget.DrawerLayout.STATE_DRAGGING
+                        ) {
+                            val drawable = binding.navigationView.background as?
+                                com.privfm.explorer.util.GlassDrawable
+                            if (drawable?.hasBackdrop != true) prepareDrawerBackdrop()
+                        }
+                    }
+                }
+            )
+        }
         binding.navigationView.setNavigationItemSelectedListener { item ->
             binding.drawerLayout.closeDrawers()
             when (item.itemId) {
