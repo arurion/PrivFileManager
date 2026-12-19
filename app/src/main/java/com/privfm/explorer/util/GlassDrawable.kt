@@ -53,9 +53,9 @@ class GlassDrawable(
         CHROME(0.34f, 0f),
         // 透け感は残す(5.5.12改)。可読性は不透明度で塞がず、
         // 淡いティントと文字のグローで確保する
-        DRAWER(0.78f, 0f),
-        PANEL(0.82f, 8f),
-        DIALOG(0.84f, 24f),
+        DRAWER(0.60f, 0f),
+        PANEL(0.62f, 8f),
+        DIALOG(0.64f, 24f),
         SELECTED(0.52f, 4f)
     }
 
@@ -80,14 +80,14 @@ class GlassDrawable(
         if (night) {
             target = 0xFF0E2238.toInt()
             amount = when (variant) {
-                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.86f
+                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.78f
                 Variant.SELECTED -> 0.55f
                 Variant.CHROME -> 0.55f
             }
         } else {
             target = 0xFFFFFFFF.toInt()
             amount = when (variant) {
-                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.80f
+                Variant.DRAWER, Variant.PANEL, Variant.DIALOG -> 0.65f
                 Variant.SELECTED -> 0.55f
                 Variant.CHROME -> 0.48f
             }
@@ -180,7 +180,7 @@ class GlassDrawable(
                 node = it; nodeW = w; nodeH = h
                 it.setPosition(0, 0, w, h)
                 val blur = 4f * density
-                val saturation = android.graphics.ColorMatrix().apply { setSaturation(0.72f) }
+                val saturation = android.graphics.ColorMatrix().apply { setSaturation(0.80f) }
                 it.setRenderEffect(
                     RenderEffect.createChainEffect(
                         RenderEffect.createColorFilterEffect(
@@ -198,12 +198,12 @@ class GlassDrawable(
                 )
                 c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
                 // 左上から差す光の塊(ぼかしで散らす)
-                p.color = Color.argb(if (night) 46 else 92, 255, 255, 255)
+                p.color = Color.argb(0, 255, 255, 255)
                 c.drawOval(-w * 0.3f, -h * 0.9f, w * 0.75f, h * 0.55f, p)
-                p.color = Color.argb(if (night) 30 else 56, 255, 255, 255)
+                p.color = Color.argb(0, 255, 255, 255)
                 c.drawOval(w * 0.45f, -h * 0.7f, w * 1.25f, h * 0.35f, p)
                 // 斜めの反射帯(ぼかしで柔らかくする)
-                p.color = Color.argb(if (night) 40 else 72, 255, 255, 255)
+                p.color = Color.argb(if (night) 3 else 6, 255, 255, 255)
                 val band = android.graphics.Path().apply {
                     moveTo(w * 0.08f, h.toFloat())
                     lineTo(w * 0.42f, 0f)
@@ -212,7 +212,7 @@ class GlassDrawable(
                     close()
                 }
                 c.drawPath(band, p)
-                p.color = Color.argb(if (night) 24 else 44, 255, 255, 255)
+                p.color = Color.argb(0, 255, 255, 255)
                 val band2 = android.graphics.Path().apply {
                     moveTo(w * 0.62f, h.toFloat())
                     lineTo(w * 0.86f, 0f)
@@ -224,14 +224,14 @@ class GlassDrawable(
                 // ティントの重ね: 上は淡く、下は深い色をもう1層
                 p.shader = LinearGradient(
                     0f, 0f, 0f, h.toFloat(),
-                    Color.argb(if (night) 26 else 44, 255, 255, 255),
-                    Color.argb(if (night) 64 else 40, 24, 84, 170),
+                    Color.argb(if (night) 6 else 9, 255, 255, 255),
+                    Color.argb(if (night) 20 else 12, 24, 84, 170),
                     Shader.TileMode.CLAMP
                 )
                 c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
                 p.shader = null
                 // Aero風の斜め反射帯ペア: 広い帯に細い筋を寄り添わせる
-                p.color = Color.argb(if (night) 34 else 58, 255, 255, 255)
+                p.color = Color.argb(0, 255, 255, 255)
                 val stripe = android.graphics.Path().apply {
                     moveTo(w * 0.02f, h.toFloat())
                     lineTo(w * 0.34f, 0f)
@@ -240,7 +240,7 @@ class GlassDrawable(
                     close()
                 }
                 c.drawPath(stripe, p)
-                p.color = Color.argb(if (night) 64 else 110, 255, 255, 255)
+                p.color = Color.argb(0, 255, 255, 255)
                 val stripeThin = android.graphics.Path().apply {
                     moveTo(w * 0.20f, h.toFloat())
                     lineTo(w * 0.52f, 0f)
@@ -253,14 +253,14 @@ class GlassDrawable(
                 p.shader = LinearGradient(
                     0f, h * 0.55f, 0f, h.toFloat(),
                     Color.TRANSPARENT,
-                    Color.argb(if (night) 72 else 52, 16, 44, 96),
+                    Color.argb(if (night) 16 else 12, 16, 44, 96),
                     Shader.TileMode.CLAMP
                 )
                 c.drawRect(0f, h * 0.55f, w.toFloat(), h.toFloat(), p)
                 p.shader = LinearGradient(
                     w * 0.82f, 0f, w.toFloat(), 0f,
                     Color.TRANSPARENT,
-                    Color.argb(if (night) 48 else 34, 16, 44, 96),
+                    Color.argb(0, 16, 44, 96),
                     Shader.TileMode.CLAMP
                 )
                 c.drawRect(w * 0.82f, 0f, w.toFloat(), h.toFloat(), p)
@@ -314,7 +314,7 @@ class GlassDrawable(
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
         // 斜めの反射帯
-        paint.color = Color.argb(if (night) 26 else 52, 255, 255, 255)
+        paint.color = Color.argb(if (night) 3 else 6, 255, 255, 255)
         val band = android.graphics.Path().apply {
             moveTo(rect.left + rect.width() * 0.08f, rect.bottom)
             lineTo(rect.left + rect.width() * 0.42f, rect.top)
@@ -331,7 +331,7 @@ class GlassDrawable(
         }
         canvas.drawPath(band, paint)
         // 細い筋を寄り添わせたAero風の反射帯ペア
-        paint.color = Color.argb(if (night) 58 else 96, 255, 255, 255)
+        paint.color = Color.argb(0, 255, 255, 255)
         val thin = android.graphics.Path().apply {
             moveTo(rect.left + rect.width() * 0.26f, rect.bottom)
             lineTo(rect.left + rect.width() * 0.60f, rect.top)
@@ -344,7 +344,7 @@ class GlassDrawable(
         paint.shader = LinearGradient(
             rect.left, rect.top + rect.height() * 0.55f, rect.left, rect.bottom,
             Color.TRANSPARENT,
-            Color.argb(if (night) 64 else 44, 16, 44, 96),
+            Color.argb(if (night) 16 else 12, 16, 44, 96),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(rect, paint)
@@ -372,8 +372,12 @@ class GlassDrawable(
                 canvas.drawLine(rect.left + w / 2, rect.top, rect.left + w / 2, rect.bottom, edgePaint)
             }
         }
-        // 内側のハイライト(上端と左端=光側)
-        edgePaint.color = edgeHighlight
+        // 内側のハイライト(上端と左端=光側)。高度ガラスでは
+        // テカらないよう alpha を落とし、縁の質感だけ残す(5.5.14)
+        edgePaint.color = Color.argb(
+            (Color.alpha(edgeHighlight) * 0.45f).toInt(),
+            Color.red(edgeHighlight), Color.green(edgeHighlight), Color.blue(edgeHighlight)
+        )
         canvas.drawLine(
             rect.left + radius, rect.top + w * 1.5f,
             rect.right - radius, rect.top + w * 1.5f, edgePaint
@@ -385,7 +389,7 @@ class GlassDrawable(
             )
         }
         // 内側の影(下端と右端=影側)。面取りの厚み
-        edgePaint.color = Color.argb(if (night) 110 else 84, 16, 44, 96)
+        edgePaint.color = Color.argb(if (night) 48 else 38, 16, 44, 96)
         canvas.drawLine(
             rect.left + radius, rect.bottom - w * 1.5f,
             rect.right - radius, rect.bottom - w * 1.5f, edgePaint
@@ -443,18 +447,18 @@ class GlassDrawable(
 
                 // 彩度を落とす: 輝度へ寄せて淡く澄んだ色にする
                 float lum = dot(tint.rgb, float3(0.299, 0.587, 0.114));
-                float3 col = clamp(lum + (tint.rgb - lum) * 0.72, 0.0, 1.0);
+                float3 col = clamp(lum + (tint.rgb - lum) * 0.80, 0.0, 1.0);
 
                 // ティントの重ね: 上は淡く白寄り、下は深いティントをもう1層
-                col = mix(col, float3(1.0), (1.0 - uv.y) * mix(0.12, 0.05, dark));
-                col = mix(col, col * float3(0.72, 0.86, 1.08), uv.y * 0.55);
+                col = mix(col, float3(1.0), max(0.0, 1.0 - uv.y / 0.45) * mix(0.10, 0.05, dark));
+                col = mix(col, col * float3(0.72, 0.86, 1.08), uv.y * mix(0.04, 0.05, dark));
                 // 上が明るく下が沈む縦グラデーション
-                float grad = mix(1.16, 0.80, uv.y);
+                float grad = 1.0;
                 col *= grad;
 
                 // 左上から差す柔らかい光
                 float glow = exp(-2.6 * length((uv - float2(0.18, -0.25)) * float2(1.0, 1.6)));
-                col += glow * mix(0.16, 0.07, dark);
+                col += glow * 0.0;
 
                 // 斜めの反射帯。屈折っぽく帯をわずかに歪ませる
                 float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
@@ -463,41 +467,41 @@ class GlassDrawable(
                 // Aero風の斜め反射帯ペア: 広い帯+寄り添う細い筋。
                 // 反射部分は少し白く不透明にする
                 float band = exp(-42.0 * pow(bandPos - 0.34, 2.0));
-                col += band * mix(0.17, 0.09, dark);
+                col += band * mix(0.022, 0.012, dark);
                 float stripe = exp(-420.0 * pow(bandPos - 0.455, 2.0));
-                col += stripe * mix(0.20, 0.11, dark);
+                col += stripe * 0.0;
                 float band2 = exp(-90.0 * pow(bandPos - 0.80, 2.0));
-                col += band2 * mix(0.08, 0.045, dark);
+                col += band2 * 0.0;
 
                 // コースティクス風の淡い光の溜まり
                 float caustic = pow(abs(sin(uv.x * 12.0 + sin(uv.y * 8.0) * 1.6)
                                       * sin(uv.y * 10.0 + sin(uv.x * 6.0) * 1.4)), 3.0);
-                col += caustic * mix(0.05, 0.025, dark);
+                col += caustic * 0.0;
 
                 // 縁のフレネル光と、縁での色収差
                 float edgeGlow = smoothstep(14.0, 0.0, -d);
-                col += edgeGlow * mix(0.10, 0.06, dark);
-                col.r += edgeGlow * 0.03;
-                col.b += edgeGlow * 0.05;
+                col += edgeGlow * 0.0;
+                
+                
 
                 // すりガラスの粒状感(ごく弱く)
                 float grain = hash(floor(coord)) - 0.5;
-                col += grain * 0.04;
+                col += grain * 0.006;
 
                 // 内側の影と面取り: 下端・右端を沈め、上端・左端を光らせる
                 float innerBottom = smoothstep(18.0, 0.0, size.y - coord.y);
                 float innerRight = smoothstep(14.0, 0.0, size.x - coord.x);
-                col *= 1.0 - innerBottom * mix(0.20, 0.26, dark);
-                col *= 1.0 - innerRight * mix(0.12, 0.16, dark);
+                col *= 1.0 - innerBottom * mix(0.03, 0.04, dark);
+                col *= 1.0 - innerRight * 0.0;
                 float innerLeft = smoothstep(10.0, 0.0, coord.x);
-                col += innerLeft * mix(0.06, 0.03, dark);
+                col += innerLeft * 0.0;
 
                 float a = tint.a * mask;
-                a = max(a, (band * 0.30 + stripe * 0.38) * mask);
+                a = max(a, (band * 0.05) * mask);
                 // 上端のハイライトで縁を立てる
                 float topEdge = 1.0 - smoothstep(0.0, 2.0, coord.y);
-                col = mix(col, float3(1.0), topEdge * mix(0.35, 0.18, dark));
-                a = max(a, topEdge * 0.55 * mask);
+                col = mix(col, float3(1.0), topEdge * 0.0);
+                a = max(a, 0.0);
 
                 return half4(half3(col * a), half(a));
             }

@@ -172,14 +172,14 @@ object GlassGlRenderer {
             if (mask <= 0.0) { gl_FragColor = vec4(0.0); return; }
 
             float lum = dot(tint.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 col = clamp(lum + (tint.rgb - lum) * 0.72, 0.0, 1.0);
-            col = mix(col, vec3(1.0), (1.0 - uv.y) * mix(0.12, 0.05, dark));
-            col = mix(col, col * vec3(0.72, 0.86, 1.08), uv.y * 0.55);
-            col *= mix(1.16, 0.80, uv.y);
+            vec3 col = clamp(lum + (tint.rgb - lum) * 0.80, 0.0, 1.0);
+            col = mix(col, vec3(1.0), max(0.0, 1.0 - uv.y / 0.45) * mix(0.10, 0.05, dark));
+            col = mix(col, col * vec3(0.72, 0.86, 1.08), uv.y * mix(0.04, 0.05, dark));
+            col *= 1.0;
             col *= mix(1.03, 1.0, dark);
 
             float glow = exp(-2.6 * length((uv - vec2(0.18, -0.25)) * vec2(1.0, 1.6)));
-            col += glow * mix(0.16, 0.07, dark);
+            col += glow * 0.0;
 
             // 屈折っぽく帯を歪ませる
             float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
@@ -187,39 +187,39 @@ object GlassGlRenderer {
             float bandPos = uv.x * 0.72 + uv.y * 0.28 + warp;
             // Aero風の斜め反射帯ペア: 広い帯+寄り添う細い筋
             float band = exp(-42.0 * pow(bandPos - 0.34, 2.0));
-            col += band * mix(0.17, 0.09, dark);
+            col += band * mix(0.022, 0.012, dark);
             float stripe = exp(-420.0 * pow(bandPos - 0.455, 2.0));
-            col += stripe * mix(0.20, 0.11, dark);
+            col += stripe * 0.0;
             float band2 = exp(-90.0 * pow(bandPos - 0.80, 2.0));
-            col += band2 * mix(0.08, 0.045, dark);
+            col += band2 * 0.0;
 
             // コースティクス風の淡い光の溜まり
             float caustic = pow(abs(sin(uv.x * 12.0 + sin(uv.y * 8.0) * 1.6)
                                   * sin(uv.y * 10.0 + sin(uv.x * 6.0) * 1.4)), 3.0);
-            col += caustic * mix(0.05, 0.025, dark);
+            col += caustic * 0.0;
 
             // 縁のフレネル光と色収差
             float edge = smoothstep(14.0, 0.0, -d);
-            col += edge * mix(0.10, 0.06, dark);
-            col.r += edge * 0.03;
-            col.b += edge * 0.05;
+            col += edge * 0.0;
+            
+            
 
             float grain = hash(floor(coord)) - 0.5;
-            col += grain * 0.04;
+            col += grain * 0.006;
 
             // 内側の影と面取り
             float innerBottom = smoothstep(18.0, 0.0, size.y - coord.y);
             float innerRight = smoothstep(14.0, 0.0, size.x - coord.x);
-            col *= 1.0 - innerBottom * mix(0.20, 0.26, dark);
-            col *= 1.0 - innerRight * mix(0.12, 0.16, dark);
+            col *= 1.0 - innerBottom * mix(0.03, 0.04, dark);
+            col *= 1.0 - innerRight * 0.0;
             float innerLeft = smoothstep(10.0, 0.0, coord.x);
-            col += innerLeft * mix(0.06, 0.03, dark);
+            col += innerLeft * 0.0;
 
             float a = tint.a * mask;
-            a = max(a, (band * 0.30 + stripe * 0.38) * mask);
+            a = max(a, (band * 0.05) * mask);
             float topEdge = 1.0 - smoothstep(0.0, 2.0, coord.y);
-            col = mix(col, vec3(1.0), topEdge * mix(0.38, 0.20, dark));
-            a = max(a, topEdge * 0.55 * mask);
+            col = mix(col, vec3(1.0), topEdge * 0.0);
+            a = max(a, 0.0);
             gl_FragColor = vec4(col * a, a);
         }
     """
