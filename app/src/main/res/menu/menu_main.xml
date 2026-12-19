@@ -7,7 +7,9 @@
         app:showAsAction="always"
         app:actionViewClass="androidx.appcompat.widget.SearchView" />
     <item android:id="@+id/action_view_sort" android:title="表示と並び替え"
-        android:icon="@drawable/ic_sort" app:showAsAction="never" />
+        android:icon="@drawable/ic_apps" app:showAsAction="always" />
+    <item android:id="@+id/action_quick_access" android:title="クイックアクセス"
+        app:showAsAction="never" />
     <item android:id="@+id/action_sort" android:title="@string/action_sort" app:showAsAction="never" />
     <item android:id="@+id/action_new_folder" android:title="@string/action_new_folder" app:showAsAction="never" />
     <item android:id="@+id/action_new_file" android:title="@string/action_new_file" app:showAsAction="never" />

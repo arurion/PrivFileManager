@@ -16,7 +16,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ActivityMainBinding
-import com.privfm.explorer.databinding.ItemBreadcrumbBinding
 import com.privfm.explorer.fs.ArchiveUtil
 import com.privfm.explorer.fs.ClipboardHolder
 import com.privfm.explorer.fs.FileEntry
@@ -120,14 +119,13 @@ class MainActivity : AppCompatActivity() {
         GlassTheme.apply(this)
         binding.drawerLayout.setScrimColor(getColor(R.color.scrim))
         setSupportActionBar(binding.toolbar)
-        // ツールバー左上のアイコンは、Amaze/Material Files/AOSP DocumentsUIと同様に
-        // 常時「クイックアクセスを開くハンバーガー」の役割に統一する。
-        // ディレクトリの階層移動(上へ)は一覧先頭の".."行に一本化し(既存機能)、
-        // ここでは行わない。選択モード中のみ「選択解除」の×アイコンに切り替わる
-        // (setSelectionMode内で制御)。
+        // ヘッダー左端は戻る矢印(親階層へ)。タイトル領域(フォルダ名+親パス、
+        // 右下の三角)はストレージ切替。クイックアクセスのドロワーは左端スワイプと
+        // ルートでの戻る矢印から開く。選択モード中のみ×に切り替わる。
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
-        binding.toolbar.setOnClickListener { showStorageDropdown(it) }
+        supportActionBar?.setDisplayShowTitleEnabled(false)
+        supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_arrow_back)
+        binding.headerTitleArea.setOnClickListener { showStorageDropdown(it) }
         onBackPressedDispatcher.addCallback(this, object :
             androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { handleBack() }
@@ -171,15 +169,15 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        supportActionBar?.title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
+        updateTitle()
 
         // 他アプリからGET_CONTENT/PICK/CREATE_DOCUMENTで呼び出された場合は「選択モード」になる。
         // Fossify File Manager等の実装(独自のDocumentsProviderではなく、アプリ自身をこれらの
         // intent-filterで受ける方式)を参考にした。詳細はNOTICE.mdを参照。
         if (isPickMode) {
-            supportActionBar?.subtitle = "ファイルを選択してください"
+            binding.headerParentPath.text = "ファイルを選択してください"
         } else if (isCreateDocumentMode) {
-            supportActionBar?.subtitle = "保存先のフォルダを選んで下さい"
+            binding.headerParentPath.text = "保存先のフォルダを選んで下さい"
         }
 
         Shizuku.addRequestPermissionResultListener(shizukuPermListener)
@@ -402,7 +400,7 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         } else {
-            supportActionBar?.title = "${selectedPaths.size}件"
+            updateTitle()
         }
         return true
     }
@@ -430,6 +428,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 true
             }
+            R.id.action_quick_access -> {
+                binding.drawerLayout.openDrawer(binding.navigationView); true
+            }
             R.id.action_sort -> { showSortDialog(); true }
             R.id.action_view_sort -> { showViewSortPanel(); true }
             R.id.action_new_folder -> { showCreateDialog(isDirectory = true); true }
@@ -442,6 +443,8 @@ class MainActivity : AppCompatActivity() {
                 when {
                     selectionMode -> setSelectionMode(false)
                     isPickMode || isCreateDocumentMode -> handleBack()
+                    parentDirectoryPath() != null -> navigateUp()
+                    // ルートでは戻る先がないため、左端のドロワー(クイックアクセス)を開く
                     else -> binding.drawerLayout.openDrawer(binding.navigationView)
                 }
                 true
@@ -472,6 +475,10 @@ class MainActivity : AppCompatActivity() {
         }
         val text = "モード: $engineLabel$scope / $sortLabel$hiddenLabel$searchLabel"
         binding.statusBar.text = text
+        // 情報行は特権モード・run-as・検索中だけ出す(通常時はヘッダーを2行に保つ)
+        binding.statusBar.visibility =
+            if (engineLabel != "通常権限" || runAsPackage != null || searchQuery.isNotBlank())
+                android.view.View.VISIBLE else android.view.View.GONE
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)
             ?.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
@@ -496,7 +503,6 @@ class MainActivity : AppCompatActivity() {
                 result.onSuccess { entries ->
                     currentPath = path
                     currentEntries = entries
-                    renderBreadcrumb(path)
                     updateTitle()
                     updateDrawerChecked()
                     applyFilterAndSort()
@@ -511,15 +517,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTitle() {
         if (selectionMode) {
-            supportActionBar?.title = "${selectedPaths.size}件"
+            binding.headerTitle.text = "${selectedPaths.size}件"
+            binding.headerParentPath.text = currentPath
+            binding.storageTriangle.visibility = android.view.View.GONE
             return
         }
+        binding.storageTriangle.visibility = android.view.View.VISIBLE
         val folderName = currentPath.trimEnd('/').substringAfterLast('/')
-        supportActionBar?.title = when {
+        val name = when {
             currentPath == "/" -> rootLabel
             folderName.isNotEmpty() -> folderName
             else -> intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         }
+        binding.headerTitle.text = "$name (${visibleEntries.size})"
+        binding.headerParentPath.text =
+            parentDirectoryPath() ?: currentPath
     }
 
     private fun applyFilterAndSort() {
@@ -545,6 +557,7 @@ class MainActivity : AppCompatActivity() {
             else -> "このフォルダは空です"
         }
         updateStatusText(ShellManager.currentLabelCached())
+        updateTitle()
     }
 
     /**
@@ -566,57 +579,6 @@ class MainActivity : AppCompatActivity() {
             group = "",
             isParentEntry = true
         )
-    }
-
-    /**
-     * パンくずの起点は実際のファイルシステムの "/" ではなく、このブラウザセッションの
-     * [rootPath] にする。以前は常に絶対ルート "/" を先頭に追加していたため、
-     * "/storage/emulated/0" をルートとする通常ブラウズでは
-     * 「/」と「storage/emulated/0」が並んで表示され、ルート表現が二重に見える問題があった。
-     */
-    private fun renderBreadcrumb(path: String) {
-        binding.breadcrumbContainer.removeAllViews()
-        val root = rootPath.trimEnd('/').ifEmpty { "/" }
-        val underRoot = root == "/" || path == root || path.startsWith("$root/")
-        if (underRoot) {
-            addBreadcrumbSegment(rootLabel, root, isCurrent = path == root)
-            val relative = if (root == "/") path.trim('/') else path.removePrefix(root).trim('/')
-            var accumulated = if (root == "/") "" else root
-            val segments = relative.split('/').filter { it.isNotEmpty() }
-            segments.forEachIndexed { index, seg ->
-                accumulated += "/$seg"
-                addBreadcrumbSegment(seg, accumulated, isCurrent = index == segments.lastIndex)
-            }
-        } else {
-            // ドロワーやパス指定でセッションルートの外へ出た場合は実パスを表示する
-            addBreadcrumbSegment("/", "/", isCurrent = path == "/")
-            var accumulated = ""
-            val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
-            segments.forEachIndexed { index, seg ->
-                accumulated += "/$seg"
-                addBreadcrumbSegment(seg, accumulated, isCurrent = index == segments.lastIndex)
-            }
-        }
-        // 現在セグメントが見えるよう末尾までスクロールする
-        binding.breadcrumbScroll.post {
-            binding.breadcrumbScroll.fullScroll(android.view.View.FOCUS_RIGHT)
-        }
-    }
-
-    private fun addBreadcrumbSegment(label: String, fullPath: String, isCurrent: Boolean) {
-        val segBinding = ItemBreadcrumbBinding.inflate(layoutInflater, binding.breadcrumbContainer, false)
-        segBinding.segmentLabel.text = label
-        segBinding.segmentLabel.setTypeface(
-            segBinding.segmentLabel.typeface,
-            if (isCurrent) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
-        )
-        segBinding.segmentLabel.setTextColor(
-            getColor(if (isCurrent) R.color.text_primary else R.color.text_secondary)
-        )
-        segBinding.segmentSeparator.visibility =
-            if (isCurrent) android.view.View.GONE else android.view.View.VISIBLE
-        segBinding.segmentLabel.setOnClickListener { loadDirectory(fullPath) }
-        binding.breadcrumbContainer.addView(segBinding.root)
     }
 
     // ---- ソート ----
@@ -1172,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
         selectedPaths.clear()
         selectedPaths.addAll(selectableEntries().map { it.path })
         if (selectedPaths.isEmpty()) { setSelectionMode(false); return }
-        supportActionBar?.title = "${selectedPaths.size}件"
+        updateTitle()
         adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
@@ -1182,7 +1144,7 @@ class MainActivity : AppCompatActivity() {
         selectedPaths.clear()
         selectedPaths.addAll(inverted)
         if (selectedPaths.isEmpty()) { setSelectionMode(false); return }
-        supportActionBar?.title = "${selectedPaths.size}件"
+        updateTitle()
         adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
@@ -1198,9 +1160,9 @@ class MainActivity : AppCompatActivity() {
         if (enabled) {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close)
         } else {
-            supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
+            supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_arrow_back)
         }
-        if (enabled) supportActionBar?.title = "${selectedPaths.size}件" else updateTitle()
+        updateTitle()
     }
 
     private fun toggleSelection(entry: FileEntry) {
@@ -1211,7 +1173,7 @@ class MainActivity : AppCompatActivity() {
             // 選択数が0になったら、選択モード表示だけが空虚に残らないよう自動で解除する
             setSelectionMode(false)
         } else {
-            supportActionBar?.title = "${selectedPaths.size}件"
+            updateTitle()
             adapter.notifyItemChangedForPath(entry.path)
         }
     }

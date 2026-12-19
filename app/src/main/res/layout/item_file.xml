@@ -1,56 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 一覧行: 高い行、大きなアイコンが左端に密着、名前は1行だけ、
+     サイズ(フォルダは <DIR>)は行の右下に小さく。区切り線・行末メニューなし。
+     行操作は長押し/タップで下から出るシートに一本化する -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:foreground="?attr/selectableItemBackground"
-    android:minHeight="64dp">
+    android:layout_height="72dp"
+    android:foreground="?attr/selectableItemBackground">
 
-    <!-- アイコン部分の選択トグルは、Amaze File Managerの実装(rowlayout.xml)を確認したところ、
-         アイコン画像そのもの(40dp)ではなく、それを囲む56dp幅×行の全高のコンテナ全体が
-         タップ領域になっていた。以前は44dp角のみだったため、それに合わせて拡大した。 -->
+    <!-- アイコン部分のタップは選択トグル。左端に密着させる -->
     <FrameLayout
         android:id="@+id/iconTapArea"
-        android:layout_width="56dp"
+        android:layout_width="68dp"
         android:layout_height="match_parent"
         android:background="?attr/selectableItemBackground">
 
         <ImageView
             android:id="@+id/iconView"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_gravity="center"
+            android:layout_width="60dp"
+            android:layout_height="52dp"
+            android:layout_gravity="center_vertical|start"
             android:contentDescription="@null"
-            android:src="@drawable/ic_file" />
+            android:src="@drawable/ic_folder" />
 
+        <!-- 選択済みバッジ(アイコン右下) -->
+        <ImageView
+            android:id="@+id/selectedBadge"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom|end"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_check_circle"
+            android:visibility="gone" />
     </FrameLayout>
 
-    <LinearLayout
-        android:layout_width="0dp"
+    <TextView
+        android:id="@+id/nameView"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingVertical="14dp"
-        android:paddingEnd="14dp">
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="72dp"
+        android:layout_marginEnd="8dp"
+        android:textSize="17sp"
+        android:textColor="@color/text_primary"
+        android:maxLines="1"
+        android:ellipsize="end" />
 
-        <TextView
-            android:id="@+id/nameView"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="16sp"
-            android:textColor="@color/text_primary"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="middle" />
-
-        <TextView
-            android:id="@+id/metaView"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary" />
-
-    </LinearLayout>
-
-</LinearLayout>
+    <!-- サイズは右下に小さく。フォルダは <DIR> -->
+    <TextView
+        android:id="@+id/sizeView"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="6dp"
+        android:layout_marginBottom="4dp"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary" />
+</FrameLayout>

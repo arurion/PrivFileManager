@@ -11,8 +11,6 @@ import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ItemFileBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -65,12 +63,13 @@ class FileAdapter(
         val context = holder.itemView.context
 
         if (entry.isParentEntry) {
-            holder.binding.iconView.setImageResource(R.drawable.ic_arrow_upward)
+            holder.binding.iconView.setImageResource(R.drawable.ic_folder_up)
             holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(context, R.color.text_secondary)
+                ContextCompat.getColor(context, R.color.icon_folder)
             )
-            holder.binding.nameView.text = context.getString(R.string.up_directory)
-            holder.binding.metaView.text = ""
+            holder.binding.nameView.text = ".."
+            holder.binding.sizeView.text = ""
+            holder.binding.selectedBadge.visibility = android.view.View.GONE
             holder.itemView.background = null
             holder.itemView.isSelected = false
             holder.itemView.contentDescription = context.getString(R.string.up_directory)
@@ -85,21 +84,21 @@ class FileAdapter(
         val selectionMode = isSelectionMode()
         val selected = selectionMode && isSelected(entry)
 
-        if (selected) {
-            holder.binding.iconView.setImageResource(R.drawable.ic_check_circle)
-            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(context, R.color.chrome_tint)
-            )
-        } else {
-            val (iconRes, tintRes) = iconFor(entry)
-            holder.binding.iconView.setImageResource(iconRes)
-            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(context, tintRes)
-            )
-        }
+        val (iconRes, tintRes) = iconFor(entry)
+        holder.binding.iconView.setImageResource(iconRes)
+        holder.binding.iconView.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(context, tintRes)
+        )
+        holder.binding.selectedBadge.visibility =
+            if (selected) android.view.View.VISIBLE else android.view.View.GONE
+        holder.binding.selectedBadge.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(context, R.color.chrome_tint)
+        )
 
         holder.binding.nameView.text = entry.name
-        holder.binding.metaView.text = metaLabel(entry)
+        // サイズだけを右下に小さく出す。フォルダは <DIR>。日時・権限は出さない
+        holder.binding.sizeView.text =
+            if (entry.isDirectory) "<DIR>" else humanReadableSize(entry.sizeBytes)
 
         holder.itemView.setBackgroundResource(
             if (selected) R.drawable.bg_selected_row else 0
@@ -141,18 +140,6 @@ class FileAdapter(
         }
     }
 
-    private fun metaLabel(entry: FileEntry): String {
-        val parts = mutableListOf<String>()
-        parts += entry.permissions
-        parts += "${entry.owner}:${entry.group}"
-        if (!entry.isDirectory) parts += humanReadableSize(entry.sizeBytes)
-        if (entry.lastModifiedMillis > 0) {
-            parts += SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
-                .format(Date(entry.lastModifiedMillis))
-        }
-        entry.linkTarget?.let { parts += "→ $it" }
-        return parts.joinToString(" ")
-    }
 
     private fun humanReadableSize(bytes: Long): String {
         if (bytes < 1024) return "${bytes}B"

@@ -8,7 +8,6 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.NightMode
 import com.privfm.explorer.databinding.ActivityMainBinding
-import com.privfm.explorer.databinding.ItemBreadcrumbBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.ui.FileAdapter
 import com.privfm.explorer.util.AppPreferences
@@ -40,28 +39,27 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
 
     private fun screen(
         title: String,
-        subtitle: String,
-        crumbs: List<String>,
+        parentPath: String,
         entries: List<FileEntry>,
         selection: Boolean = false,
-        emptyText: String? = null
+        emptyText: String? = null,
+        status: String? = null
     ): View {
         AppPreferences.init(paparazzi.context)
         val binding = ActivityMainBinding.inflate(LayoutInflater.from(paparazzi.context))
         binding.toolbar.navigationIcon =
-            androidx.core.content.ContextCompat.getDrawable(paparazzi.context, R.drawable.ic_menu)
-        binding.toolbar.title = title
-        binding.statusBar.text = subtitle
-        binding.toolbar.inflateMenu(if (selection) R.menu.menu_selection else R.menu.menu_main)
-        crumbs.forEachIndexed { i, label ->
-            val item = ItemBreadcrumbBinding.inflate(
-                LayoutInflater.from(paparazzi.context), binding.breadcrumbContainer, false
+            androidx.core.content.ContextCompat.getDrawable(
+                paparazzi.context,
+                if (selection) R.drawable.ic_close else R.drawable.ic_arrow_back
             )
-            item.segmentLabel.text = label
-            item.segmentSeparator.visibility =
-                if (i == crumbs.lastIndex) View.GONE else View.VISIBLE
-            binding.breadcrumbContainer.addView(item.root)
+        binding.headerTitle.text = title
+        binding.headerParentPath.text = parentPath
+        binding.storageTriangle.visibility = if (selection) View.GONE else View.VISIBLE
+        if (status != null) {
+            binding.statusBar.visibility = View.VISIBLE
+            binding.statusBar.text = status
         }
+        binding.toolbar.inflateMenu(if (selection) R.menu.menu_selection else R.menu.menu_main)
         val selected = entries.take(2).map { it.path }.toSet()
         binding.fileListView.layoutManager = LinearLayoutManager(paparazzi.context)
         binding.fileListView.adapter = FileAdapter(
@@ -72,7 +70,6 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
             isSelected = { selected.contains(it.path) },
             onToggleSelect = {}
         )
-        // 5.5.0構成: 下部バーはなく、新規作成はFABのみ
         binding.fabCreate.visibility = View.VISIBLE
         if (emptyText != null) {
             binding.emptyView.visibility = View.VISIBLE
@@ -96,23 +93,14 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
 
     @Test fun normal() {
         paparazzi.snapshot(
-            screen(
-                "内部ストレージ ▾",
-                "モード: 通常権限 / 並び: 名前↑",
-                listOf("内部ストレージ"),
-                sampleEntries()
-            )
+            screen("0 (9)", "/storage/emulated", sampleEntries())
         )
     }
 
     @Test fun selection() {
         paparazzi.snapshot(
             screen(
-                "2件 · 16 MB",
-                "モード: 通常権限 / 並び: 名前↑",
-                listOf("内部ストレージ"),
-                sampleEntries(),
-                selection = true
+                "2件", "/storage/emulated/0", sampleEntries(), selection = true
             )
         )
     }
@@ -120,13 +108,10 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
     @Test fun deepPath() {
         paparazzi.snapshot(
             screen(
-                "内部ストレージ ▾",
-                "モード: Shizuku / 並び: 更新日時↓ / 隠し表示",
-                listOf(
-                    "内部ストレージ", "Android", "data", "com.example.verylongpackagename",
-                    "files", "documents", "2026", "12", "backup"
-                ),
-                sampleEntries()
+                "backup (9)",
+                "/storage/emulated/0/Android/data/com.example.verylongpackagename/files/documents/2026/12",
+                sampleEntries(),
+                status = "モード: Shizuku / 並び: 更新日時↓ / 隠し表示"
             )
         )
     }
@@ -134,9 +119,8 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
     @Test fun empty() {
         paparazzi.snapshot(
             screen(
-                "Download ▾",
-                "モード: 通常権限 / 並び: 名前↑",
-                listOf("内部ストレージ", "Download"),
+                "Download (0)",
+                "/storage/emulated/0",
                 listOf(entry("..", dir = true).copy(isParentEntry = true)),
                 emptyText = "このフォルダは空です"
             )
