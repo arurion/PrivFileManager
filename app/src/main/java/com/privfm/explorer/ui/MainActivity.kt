@@ -574,9 +574,12 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
-        val text = "モード: $engineLabel$scope / $sortLabel / ${visibleEntries.size}件" +
-            "$hiddenLabel$searchLabel / $currentPath"
+        val text = "$engineLabel$scope · $sortLabel · ${visibleEntries.size}件" +
+            "$hiddenLabel$searchLabel"
         binding.statusBar.text = text
+        if (!selectionMode && !isPickMode && !isCreateDocumentMode) {
+            supportActionBar?.subtitle = text
+        }
         binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)
@@ -620,12 +623,20 @@ class MainActivity : AppCompatActivity() {
             supportActionBar?.title = "${selectedPaths.size}件"
             return
         }
-        val folderName = currentPath.trimEnd('/').substringAfterLast('/')
-        supportActionBar?.title = when {
-            currentPath == "/" -> rootLabel
-            folderName.isNotEmpty() -> folderName
-            else -> intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
+        // 固定のアプリ名や現在フォルダ名ではなく、起点切替であることが分かる表示にする。
+        // 現在地の詳細は直下の横スクロールパンくずが担う。
+        val origin = when {
+            runAsPackage != null -> rootLabel
+            currentPath == "/storage/emulated/0/Download" ||
+                currentPath.startsWith("/storage/emulated/0/Download/") -> "Download"
+            currentPath == "/storage/emulated/0/Documents" ||
+                currentPath.startsWith("/storage/emulated/0/Documents/") -> "Documents"
+            currentPath == "/storage/emulated/0" ||
+                currentPath.startsWith("/storage/emulated/0/") -> "内部ストレージ"
+            currentPath == "/" -> "デバイスのルート"
+            else -> rootLabel
         }
+        supportActionBar?.title = "$origin ▾"
     }
 
     private fun applyFilterAndSort() {

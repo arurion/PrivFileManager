@@ -160,6 +160,19 @@ class SettingsActivity : AppCompatActivity() {
         val container = binding.appearanceContainer
         container.removeAllViews()
 
+        addChoiceRow(container, "実用プリセットを適用", "高密度・下部バー") {
+            AppPreferences.viewMode = ViewMode.LIST
+            AppPreferences.listDensity = ListDensity.COMPACT
+            AppPreferences.listFontScale = ListFontScale.SMALL
+            AppPreferences.showSize = true
+            AppPreferences.showDate = true
+            AppPreferences.showPermissions = true
+            AppPreferences.bottomActionBar = true
+            AppPreferences.glassEffect = false
+            GlassTheme.apply(this)
+            buildAppearanceSettings()
+            Toast.makeText(this, "実用プリセットを適用しました", Toast.LENGTH_SHORT).show()
+        }
         addChoiceRow(container, "テーマ", AppPreferences.themeMode.label) {
             choose("テーマ", ThemeMode.entries.map { it.label },
                 ThemeMode.entries.indexOf(AppPreferences.themeMode)) { picked ->

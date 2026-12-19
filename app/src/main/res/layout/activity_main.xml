@@ -25,7 +25,7 @@
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="52dp"
                 android:background="@android:color/transparent"
                 android:titleTextColor="?attr/colorOnSurface"
                 app:title="@string/app_name" />
@@ -33,14 +33,14 @@
             <!-- Path Bar 36dp: 上へ + パンくず(長押しでパス指定) + 再読み込み -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
+                android:layout_height="32dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
                 <ImageButton
                     android:id="@+id/pathUpButton"
                     android:layout_width="40dp"
-                    android:layout_height="36dp"
+                    android:layout_height="32dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="上のディレクトリへ"
                     android:src="@drawable/ic_arrow_upward" />
@@ -64,7 +64,7 @@
                 <ImageButton
                     android:id="@+id/pathRefreshButton"
                     android:layout_width="40dp"
-                    android:layout_height="36dp"
+                    android:layout_height="32dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="再読み込み"
                     android:src="@drawable/ic_refresh" />
@@ -74,7 +74,8 @@
             <TextView
                 android:id="@+id/statusBar"
                 android:layout_width="match_parent"
-                android:layout_height="24dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="16dp"
                 android:textSize="11sp"
@@ -171,7 +172,7 @@
             android:id="@+id/bottomBarNormal"
             android:tag="glass_chrome"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="50dp"
             android:orientation="horizontal"
             android:background="?attr/colorSurfaceContainer">
 
@@ -191,7 +192,7 @@
             android:id="@+id/bottomBarSelection"
             android:tag="glass_chrome"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="50dp"
             android:orientation="horizontal"
             android:visibility="gone"
             android:background="?attr/colorSurfaceContainer">
