@@ -623,9 +623,13 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showViewSortPanel() {
         val panelWidth = (340 * resources.displayMetrics.density).toInt()
-        val panelX = binding.toolbar.left + binding.toolbar.width - panelWidth -
+        // 背後キャプチャ(binding.root)内でのパネル左上。toolbar.bottomは
+        // 親(headerPanel)基準でパンくず分ずれるため、画面座標の差で求める
+        val rootLocation = IntArray(2).also { binding.root.getLocationOnScreen(it) }
+        val toolbarLocation = IntArray(2).also { binding.toolbar.getLocationOnScreen(it) }
+        val panelX = binding.root.width - panelWidth -
             (8 * resources.displayMetrics.density).toInt()
-        val panelY = binding.toolbar.bottom
+        val panelY = toolbarLocation[1] - rootLocation[1] + binding.toolbar.height
         val backdrop = if (com.privfm.explorer.util.AppPreferences.glassMode ==
             com.privfm.explorer.util.GlassMode.ADVANCED
         ) {
@@ -856,13 +860,13 @@ class MainActivity : AppCompatActivity() {
                     override fun onDrawerClosed(drawerView: android.view.View) = Unit
 
                     override fun onDrawerStateChanged(newState: Int) {
-                        // 端スワイプで開き始めたら、その場で背後をキャプチャする
+                        // 端スワイプで開き始めたら、その場で背後をキャプチャする。
+                        // 前回のキャプチャを使い回すと、テーマ変更・回転・
+                        // スクロール後に古い背後像が映るため毎回取り直す(5.5.17)
                         if (newState ==
                             androidx.drawerlayout.widget.DrawerLayout.STATE_DRAGGING
                         ) {
-                            val drawable = binding.navigationView.background as?
-                                com.privfm.explorer.util.GlassDrawable
-                            if (drawable?.hasBackdrop != true) prepareDrawerBackdrop()
+                            prepareDrawerBackdrop()
                         }
                     }
                 }

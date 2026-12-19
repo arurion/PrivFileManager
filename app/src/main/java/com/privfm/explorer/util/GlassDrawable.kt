@@ -199,14 +199,13 @@ class GlassDrawable(
             val bmp = backdrop
             if (bmp != null) {
                 val bitmapShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                // シェーダー座標(面ローカルpx)から背後Bitmap座標へ写す。
-                // BitmapShaderのlocalMatrixはシェーダー空間→Bitmap空間の変換
+                // BitmapShaderのlocalMatrixはBitmap座標→描画面座標の変換で、
+                // サンプリング時は逆変換が掛かる。面ローカル座標cの背後は
+                // Bitmap座標 (c + origin) * scale なので、localMatrixには
+                // その逆写像 q -> q / scale - origin を渡す(5.5.17)
                 val matrix = Matrix().apply {
-                    setScale(backdropScale, backdropScale)
-                    postTranslate(
-                        backdropOriginX * backdropScale,
-                        backdropOriginY * backdropScale
-                    )
+                    setScale(1f / backdropScale, 1f / backdropScale)
+                    postTranslate(-backdropOriginX, -backdropOriginY)
                 }
                 bitmapShader.setLocalMatrix(matrix)
                 s.setInputShader("backdrop", bitmapShader)

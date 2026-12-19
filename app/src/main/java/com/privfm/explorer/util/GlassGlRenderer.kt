@@ -264,7 +264,10 @@ object GlassGlRenderer {
         }
         vec3 sampleBackdrop(vec2 surfaceCoord) {
             vec2 bmp = (backdropOrigin + surfaceCoord) * backdropScale;
-            vec2 uv = vec2(bmp.x / backdropSize.x, 1.0 - bmp.y / backdropSize.y);
+            // GLUtils.texImage2DはBitmapの先頭行(上端)をt=0へ置く。
+            // surfaceCoordは上原点なので、ここで上下反転すると背後像が
+            // 鏡像になり、映り得ない位置のUIが映る(5.5.17で修正)
+            vec2 uv = vec2(bmp.x / backdropSize.x, bmp.y / backdropSize.y);
             return texture2D(backdrop, uv).rgb;
         }
         vec3 sampleBlurred(vec2 c, float blur) {

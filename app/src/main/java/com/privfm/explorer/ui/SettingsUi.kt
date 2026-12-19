@@ -2,8 +2,12 @@
 package com.privfm.explorer.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -99,6 +103,44 @@ object SettingsUi {
 
     // ---- 部品 ----
 
+    /**
+     * 行の状態表示(5.5.17)。android.R.drawable.list_selector_backgroundは
+     * 旧Holoのフォーカス色(全面オレンジ/黄色)で、テーマカラーとも無関係に
+     * 文字が読めなくなるため使わない。テーマカラーを薄く敷き、フォーカス
+     * 時だけ細い枠で示す(SKILL 5: 現在地は光沢枠、ベタ塗りしない)。
+     * ガラス表現の有無では変えない。
+     */
+    private fun rowBackground(c: Ctx): Drawable {
+        val accent = AppPreferences.accentColor
+        fun tinted(alpha: Int, strokeAlpha: Int = 0): GradientDrawable =
+            GradientDrawable().apply {
+                cornerRadius = c.dp(4).toFloat()
+                setColor(
+                    Color.argb(
+                        alpha, Color.red(accent), Color.green(accent), Color.blue(accent)
+                    )
+                )
+                if (strokeAlpha > 0) {
+                    setStroke(
+                        c.dp(1).coerceAtLeast(1),
+                        Color.argb(
+                            strokeAlpha,
+                            Color.red(accent), Color.green(accent), Color.blue(accent)
+                        )
+                    )
+                }
+            }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), tinted(0x40))
+            addState(
+                intArrayOf(android.R.attr.state_focused),
+                tinted(0x2E, strokeAlpha = 0xCC)
+            )
+            addState(intArrayOf(android.R.attr.state_hovered), tinted(0x26))
+            addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
     private fun divider(c: Ctx, parent: LinearLayout) {
         parent.addView(View(c.context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -146,12 +188,13 @@ object SettingsUi {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = c.dp(60)
-            setPadding(0, c.dp(8), 0, c.dp(8))
+            // フォーカス枠が文字に触れないよう左右に余白を取る(5.5.17)
+            setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(8))
             alpha = if (enabled) 1f else 0.42f
             if (onClick != null && enabled) {
                 isClickable = true
                 isFocusable = true
-                setBackgroundResource(android.R.drawable.list_selector_background)
+                background = rowBackground(c)
                 setOnClickListener { onClick() }
             }
         }
@@ -333,7 +376,7 @@ object SettingsUi {
                     setPadding(c.dp(12), 0, c.dp(12), 0)
                     isClickable = true
                     isFocusable = true
-                    setBackgroundResource(android.R.drawable.list_selector_background)
+                    background = rowBackground(c)
                     setOnClickListener {
                         dialog.dismiss()
                         onPick(option)

@@ -98,8 +98,11 @@ object GlassTheme {
     private fun originInContent(surface: View, content: View): Pair<Float, Float> {
         val surfaceLocation = IntArray(2)
         val contentLocation = IntArray(2)
-        surface.getLocationInWindow(surfaceLocation)
-        content.getLocationInWindow(contentLocation)
+        // ダイアログ/ボトムシートはActivityとは別ウィンドウなので、
+        // getLocationInWindowでは原点が(0,0)付近になり背後像がずれる。
+        // 画面座標同士の差で求める(5.5.17)
+        surface.getLocationOnScreen(surfaceLocation)
+        content.getLocationOnScreen(contentLocation)
         return (surfaceLocation[0] - contentLocation[0]).toFloat() to
             (surfaceLocation[1] - contentLocation[1]).toFloat()
     }
