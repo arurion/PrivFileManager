@@ -15,6 +15,7 @@ import com.privfm.explorer.ui.FileAdapter
 import com.privfm.explorer.ui.ViewSortPanel
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassShaderType
 import com.privfm.explorer.util.GlassTheme
 import org.junit.Rule
 import org.junit.Test
@@ -190,9 +191,13 @@ class MainScreenDarkSnapshotTest : MainScreenSnapshotBase(night = true)
 
 /** ガラス3種(なし/軽量/高度)の見え方。選択行とヘッダーで差が出る */
 abstract class GlassSnapshotBase(night: Boolean) : MainScreenSnapshotBase(night) {
-    private fun glassScreen(mode: GlassMode): View {
+    private fun glassScreen(
+        mode: GlassMode,
+        shader: GlassShaderType = GlassShaderType.AUTO
+    ): View {
         AppPreferences.init(paparazzi.context)
         AppPreferences.glassMode = mode
+        AppPreferences.glassShaderType = shader
         val root = screen("2件", "/storage/emulated/0", sampleEntries(), selection = true)
         GlassTheme.applyToView(root, mode)
         return root
@@ -201,6 +206,20 @@ abstract class GlassSnapshotBase(night: Boolean) : MainScreenSnapshotBase(night)
     @Test fun glassNone() { paparazzi.snapshot(glassScreen(GlassMode.NONE)) }
     @Test fun glassLight() { paparazzi.snapshot(glassScreen(GlassMode.LIGHT)) }
     @Test fun glassAdvanced() { paparazzi.snapshot(glassScreen(GlassMode.ADVANCED)) }
+
+    // 高度ガラス×シェーダーの種類。LayoutLibでは描画基盤が縮退する場合がある
+    @Test fun glassAdvancedAuto() {
+        paparazzi.snapshot(glassScreen(GlassMode.ADVANCED, GlassShaderType.AUTO))
+    }
+    @Test fun glassAdvancedAgsl() {
+        paparazzi.snapshot(glassScreen(GlassMode.ADVANCED, GlassShaderType.AGSL))
+    }
+    @Test fun glassAdvancedRenderEffect() {
+        paparazzi.snapshot(glassScreen(GlassMode.ADVANCED, GlassShaderType.RENDER_EFFECT))
+    }
+    @Test fun glassAdvancedOpenGl() {
+        paparazzi.snapshot(glassScreen(GlassMode.ADVANCED, GlassShaderType.OPENGL))
+    }
 }
 
 class GlassLightSnapshotTest : GlassSnapshotBase(night = false)

@@ -37,11 +37,16 @@ import com.privfm.explorer.R
  * - API 31未満: OpenGL(GLSL ES)のオフスクリーン描画をBitmap化して貼る
  *   (GlassGlRenderer)。背後のぼかしだけは無い。失敗したら軽量へ縮退
  *
+ * シェーダーの種類(5.5.11)は設定で選べる。既定の自動は上のAPI水準順そのまま。
+ * 対応していない種類を選んだ端末では、使える最も近い経路へ落とす。
+ * 選んだ経路の描画に失敗したら、下位の経路を順に試してから縮退する。
+ *
  * 描画に失敗した環境(LayoutLib等)では、同じ色味のグラデーションへ縮退する。
  */
 class GlassDrawable(
     context: Context,
-    private val variant: Variant
+    private val variant: Variant,
+    private val shaderType: GlassShaderType = AppPreferences.glassShaderType
 ) : Drawable() {
 
     enum class Variant(val alpha: Float, val radiusDp: Float) {
@@ -81,10 +86,22 @@ class GlassDrawable(
             RectF(b)
         }
         val radius = variant.radiusDp * density
-        val drawn = when {
-            Build.VERSION.SDK_INT >= 33 -> drawShader(canvas, inset, radius)
-            Build.VERSION.SDK_INT >= 31 -> drawBlurredNode(canvas, inset, radius)
-            else -> drawGlBitmap(canvas, inset, radius)
+        val sdk = Build.VERSION.SDK_INT
+        // 選んだ種類をこの端末で使える最も近い経路へ落とし、失敗したら
+        // 下位経路を順に試す。真っ黒にはせず、最後はグラデーションへ縮退
+        val routes = listOf(
+            GlassShaderType.AGSL, GlassShaderType.RENDER_EFFECT, GlassShaderType.OPENGL
+        ).dropWhile { it != shaderType.effective(sdk) }
+        var drawn = false
+        for (route in routes) {
+            drawn = when (route) {
+                GlassShaderType.AGSL ->
+                    Build.VERSION.SDK_INT >= 33 && drawShader(canvas, inset, radius)
+                GlassShaderType.RENDER_EFFECT ->
+                    Build.VERSION.SDK_INT >= 31 && drawBlurredNode(canvas, inset, radius)
+                else -> drawGlBitmap(canvas, inset, radius)
+            }
+            if (drawn) break
         }
         if (!drawn) drawFallback(canvas, inset, radius)
         drawEdges(canvas, inset, radius)

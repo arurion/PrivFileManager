@@ -28,6 +28,7 @@ object AppPreferences {
     private const val KEY_ADB_PORT = "adb_port"
     private const val KEY_GLASS_EFFECT = "glass_effect"
     private const val KEY_GLASS_MODE = "glass_mode"
+    private const val KEY_GLASS_SHADER_TYPE = "glass_shader_type"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_SYSTEM_BAR = "system_bar_mode"
     // 外観カスタマイズ(5.6.0で入れて5.5.1で戻したものを、構造はそのままに復活)。
@@ -183,6 +184,21 @@ object AppPreferences {
             val editor = prefs.edit()
             editor.putString(KEY_GLASS_MODE, value.name)
             editor.putBoolean(KEY_GLASS_EFFECT, value != GlassMode.NONE)
+            editor.apply()
+        }
+
+    /**
+     * 高度なガラスのシェーダーの種類(5.5.11)。既定は自動で、
+     * API水準に応じた従来のフォールバック順そのまま。
+     * 高度なガラス以外では使われない従属設定。
+     */
+    var glassShaderType: GlassShaderType
+        get() = GlassShaderType.entries.find {
+            it.name == safeString(KEY_GLASS_SHADER_TYPE, null)
+        } ?: GlassShaderType.AUTO
+        set(value) {
+            val editor = prefs.edit()
+            editor.putString(KEY_GLASS_SHADER_TYPE, value.name)
             editor.apply()
         }
 
@@ -407,7 +423,7 @@ object AppPreferences {
 
     private val KNOWN_KEYS: Set<String> = setOf(
         KEY_SHELL_MODE, KEY_SHOW_HIDDEN, KEY_CONFIRM_DELETE, KEY_SORT_MODE,
-        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_GLASS_MODE,
+        KEY_SORT_ASCENDING, KEY_BOTTOM_SHEET_MENUS, KEY_GLASS_EFFECT, KEY_GLASS_MODE, KEY_GLASS_SHADER_TYPE,
         KEY_DYNAMIC_COLOR,
         KEY_SYSTEM_BAR, KEY_THEME_MODE, KEY_ACCENT_PRESET, KEY_CUSTOM_ACCENT, KEY_DENSITY,
         KEY_FONT_SCALE, KEY_VIEW_MODE, KEY_SHOW_SIZE, KEY_SHOW_DATE, KEY_SHOW_PERMISSIONS,
@@ -469,4 +485,34 @@ enum class GlassMode(val label: String, val summary: String) {
     NONE("ガラスなし", "不透明な面。透けだけを消し、色と光の線は変えない"),
     LIGHT("軽量なガラス", "半透明+グラデーション+ハイライト。全API水準で動く"),
     ADVANCED("高度なガラス", "ぼかしと反射を足す。古いAndroidでは軽量へ自動で縮退")
+}
+
+/**
+ * 高度なガラスのシェーダーの種類(5.5.11)。描画基盤の選択で、味付けではない。
+ * 端末が対応していない種類を選んだ場合は、その端末で使える最も近い経路へ落とす。
+ */
+enum class GlassShaderType(val label: String, val summary: String, val minApi: Int) {
+    AUTO("自動", "端末に合わせて自動で選ぶ(既定)", 0),
+    AGSL("AGSL", "RuntimeShaderで描く。Android 13(API 33)以降", 33),
+    RENDER_EFFECT("RenderEffect", "ぼかしと彩度を合成する。Android 12(API 31)以降", 31),
+    OPENGL("OpenGL", "GLSLでオフスクリーン描画する後方互換。全API水準", 0);
+
+    /** このAPI水準で実際に使う経路。AUTOは従来のフォールバック順そのまま */
+    fun effective(sdkInt: Int): GlassShaderType = when (this) {
+        AUTO -> when {
+            sdkInt >= 33 -> AGSL
+            sdkInt >= 31 -> RENDER_EFFECT
+            else -> OPENGL
+        }
+        AGSL -> when {
+            sdkInt >= 33 -> AGSL
+            sdkInt >= 31 -> RENDER_EFFECT
+            else -> OPENGL
+        }
+        RENDER_EFFECT -> if (sdkInt >= 31) RENDER_EFFECT else OPENGL
+        OPENGL -> OPENGL
+    }
+
+    /** 選んだ種類がこの端末でそのまま使えるか(AUTOは常に使える扱い) */
+    fun isSupported(sdkInt: Int): Boolean = sdkInt >= minApi
 }

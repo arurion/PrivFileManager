@@ -25,6 +25,7 @@ import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ArchiveOpenAction
 import com.privfm.explorer.util.ListDensity
 import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassShaderType
 import com.privfm.explorer.util.ListFontScale
 import com.privfm.explorer.util.SevenZMethodChoice
 import com.privfm.explorer.util.SystemBarMode
@@ -417,6 +418,26 @@ object SettingsUi {
             summaryOf = { "${it.label}。${it.summary}" }
         ) {
             AppPreferences.glassMode = it
+            c.actions.onChanged()
+        }
+        // 高度なガラスオプション: シェーダーの種類(描画基盤の選択)。
+        // 高度なガラスでないときは従属項目としてグレーアウトする
+        heading(c, parent, "高度なガラスオプション")
+        val sdk = android.os.Build.VERSION.SDK_INT
+        choiceRow(
+            c, parent, "シェーダーの種類",
+            GlassShaderType.entries, { it.label }, { AppPreferences.glassShaderType },
+            enabled = AppPreferences.glassMode == GlassMode.ADVANCED,
+            summaryOf = {
+                if (it.isSupported(sdk)) {
+                    "${it.label}。${it.summary}"
+                } else {
+                    "${it.label}。この端末は未対応のため" +
+                        "${it.effective(sdk).label}で描画します"
+                }
+            }
+        ) {
+            AppPreferences.glassShaderType = it
             c.actions.onChanged()
         }
         switchRow(
