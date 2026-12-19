@@ -31,7 +31,8 @@ import com.privfm.explorer.R
  *   細かい粒状感、上下の縁ハイライトを1枚のシェーダーで描く
  * - API 31〜32: RenderNodeへ柔らかい光の塊を描き、RenderEffectの
  *   ぼかし(4dp相当)+彩度ブーストを掛けてから合成する
- * - それ未満: ここへは来ない(呼び出し側で軽量ガラスへフォールバック)
+ * - API 31未満: OpenGL(GLSL ES)のオフスクリーン描画をBitmap化して貼る
+ *   (GlassGlRenderer)。背後のぼかしだけは無い。失敗したら軽量へ縮退
  *
  * 描画に失敗した環境(LayoutLib等)では、同じ色味のグラデーションへ縮退する。
  */
@@ -58,6 +59,9 @@ class GlassDrawable(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var shader: RuntimeShader? = null
+    private var glBitmap: android.graphics.Bitmap? = null
+    private var glW = 0
+    private var glH = 0
     private var node: RenderNode? = null
     private var nodeW = 0
     private var nodeH = 0
@@ -77,7 +81,7 @@ class GlassDrawable(
         val drawn = when {
             Build.VERSION.SDK_INT >= 33 -> drawShader(canvas, inset, radius)
             Build.VERSION.SDK_INT >= 31 -> drawBlurredNode(canvas, inset, radius)
-            else -> false
+            else -> drawGlBitmap(canvas, inset, radius)
         }
         if (!drawn) drawFallback(canvas, inset, radius)
         drawEdges(canvas, inset, radius)
@@ -142,6 +146,25 @@ class GlassDrawable(
                 c.drawOval(-w * 0.3f, -h * 0.9f, w * 0.75f, h * 0.55f, p)
                 p.color = Color.argb(if (night) 30 else 56, 255, 255, 255)
                 c.drawOval(w * 0.45f, -h * 0.7f, w * 1.25f, h * 0.35f, p)
+                // 斜めの反射帯(ぼかしで柔らかくする)
+                p.color = Color.argb(if (night) 40 else 72, 255, 255, 255)
+                val band = android.graphics.Path().apply {
+                    moveTo(w * 0.08f, h.toFloat())
+                    lineTo(w * 0.42f, 0f)
+                    lineTo(w * 0.58f, 0f)
+                    lineTo(w * 0.24f, h.toFloat())
+                    close()
+                }
+                c.drawPath(band, p)
+                p.color = Color.argb(if (night) 24 else 44, 255, 255, 255)
+                val band2 = android.graphics.Path().apply {
+                    moveTo(w * 0.62f, h.toFloat())
+                    lineTo(w * 0.86f, 0f)
+                    lineTo(w * 0.94f, 0f)
+                    lineTo(w * 0.70f, h.toFloat())
+                    close()
+                }
+                c.drawPath(band2, p)
                 // 下側の沈み
                 p.color = Color.argb(if (night) 36 else 22, 20, 60, 120)
                 c.drawRect(0f, h * 0.72f, w.toFloat(), h.toFloat(), p)
@@ -161,6 +184,20 @@ class GlassDrawable(
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** API 31未満: OpenGLオフスクリーン描画のBitmapを貼る(静的な面だけ) */
+    private fun drawGlBitmap(canvas: Canvas, rect: RectF, radius: Float): Boolean {
+        val w = rect.width().toInt().coerceAtLeast(1)
+        val h = rect.height().toInt().coerceAtLeast(1)
+        val bmp = glBitmap?.takeIf { glW == w && glH == h } ?: GlassGlRenderer.render(
+            w, h,
+            Color.red(tint) / 255f, Color.green(tint) / 255f,
+            Color.blue(tint) / 255f, variant.alpha,
+            radius, night
+        )?.also { glBitmap = it; glW = w; glH = h } ?: return false
+        canvas.drawBitmap(bmp, null, rect, paint)
+        return true
     }
 
     /** 縮退: 同じ色味のグラデーション+反射帯だけを描く */
@@ -239,6 +276,7 @@ class GlassDrawable(
 
     override fun onBoundsChange(bounds: Rect) {
         node = null
+        glBitmap = null
     }
 
     companion object {
@@ -270,26 +308,39 @@ class GlassDrawable(
 
                 // saturate(135%)相当: 輝度から離す
                 float lum = dot(tint.rgb, float3(0.299, 0.587, 0.114));
-                float3 col = clamp(lum + (tint.rgb - lum) * 1.35, 0.0, 1.0);
+                float3 col = clamp(lum + (tint.rgb - lum) * 1.45, 0.0, 1.0);
 
                 // 上が明るく下が沈む縦グラデーション
-                float grad = mix(1.14, 0.82, uv.y);
+                float grad = mix(1.16, 0.80, uv.y);
                 col *= grad;
 
                 // 左上から差す柔らかい光
                 float glow = exp(-2.6 * length((uv - float2(0.18, -0.25)) * float2(1.0, 1.6)));
-                col += glow * mix(0.20, 0.10, dark);
+                col += glow * mix(0.22, 0.11, dark);
 
-                // 斜めの反射帯(細く、弱く)
-                float bandPos = uv.x * 0.72 + uv.y * 0.28;
+                // 斜めの反射帯。屈折っぽく帯をわずかに歪ませる
+                float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
+                           + sin(uv.x * 14.0) * 0.006;
+                float bandPos = uv.x * 0.72 + uv.y * 0.28 + warp;
                 float band = exp(-90.0 * pow(bandPos - 0.34, 2.0));
-                col += band * mix(0.13, 0.07, dark);
+                col += band * mix(0.15, 0.08, dark);
                 float band2 = exp(-160.0 * pow(bandPos - 0.78, 2.0));
-                col += band2 * mix(0.07, 0.04, dark);
+                col += band2 * mix(0.08, 0.045, dark);
+
+                // コースティクス風の淡い光の溜まり
+                float caustic = pow(abs(sin(uv.x * 12.0 + sin(uv.y * 8.0) * 1.6)
+                                      * sin(uv.y * 10.0 + sin(uv.x * 6.0) * 1.4)), 3.0);
+                col += caustic * mix(0.05, 0.025, dark);
+
+                // 縁のフレネル光と、縁での色収差
+                float edgeGlow = smoothstep(14.0, 0.0, -d);
+                col += edgeGlow * mix(0.10, 0.06, dark);
+                col.r += edgeGlow * 0.03;
+                col.b += edgeGlow * 0.05;
 
                 // すりガラスの粒状感(ごく弱く)
                 float grain = hash(floor(coord)) - 0.5;
-                col += grain * 0.035;
+                col += grain * 0.04;
 
                 float a = tint.a * mask;
                 // 上端のハイライトで縁を立てる

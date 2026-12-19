@@ -15,7 +15,7 @@ import com.privfm.explorer.R
  * - 軽量なガラス: 半透明+グラデーション+ハイライト(全API水準、既定)
  * - 高度なガラス: 枠とドロワーにだけAGSL/RenderEffectの面を使う。
  *   本体(一覧の背後)は軽量のままにして可読性とスクロール性能を守る。
- *   API 31未満では軽量へ自動フォールバックする
+ *   API 31未満ではOpenGLオフスクリーン描画(背後のぼかしなし)を使う
  */
 object GlassTheme {
 
@@ -40,9 +40,20 @@ object GlassTheme {
         applyToView(root, AppPreferences.glassMode)
     }
 
-    /** 高度なガラスがこの端末で使えるか(API 31以降) */
+    /**
+     * 高度なガラスがこの端末で使えるか。
+     * API 33+ AGSL、31〜32 RenderEffect、それ未満はOpenGLオフスクリーン。
+     * 描画に失敗した面だけ軽量へ縮退するので、常時true。
+     */
     val advancedSupported: Boolean
-        get() = android.os.Build.VERSION.SDK_INT >= 31
+        get() = true
+
+    /** ダイアログ/ボトムシートの面へ高度ガラスを掛ける(静的な面だけ) */
+    fun applyToDialogSurface(view: View) {
+        if (AppPreferences.glassMode == GlassMode.ADVANCED) {
+            view.background = GlassDrawable(view.context, GlassDrawable.Variant.PANEL)
+        }
+    }
 
     fun applyToView(view: View, mode: GlassMode) {
         when (view.tag as? String) {

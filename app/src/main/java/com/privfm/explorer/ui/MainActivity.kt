@@ -673,6 +673,23 @@ class MainActivity : AppCompatActivity() {
             binding.fabCreate.backgroundTintList =
                 android.content.res.ColorStateList.valueOf(AppPreferences.accentColor)
         }
+        // 高度ガラスではFABも半透明のティントにして、背後の気配を残す。
+        // 形とリップルはMaterialのまま壊さない
+        if (AppPreferences.glassMode == com.privfm.explorer.util.GlassMode.ADVANCED) {
+            val base = if (AppPreferences.isDefaultAccent) {
+                androidx.core.content.ContextCompat.getColor(this, R.color.chrome_tint)
+            } else {
+                AppPreferences.accentColor
+            }
+            val translucent = android.graphics.Color.argb(
+                190,
+                android.graphics.Color.red(base),
+                android.graphics.Color.green(base),
+                android.graphics.Color.blue(base)
+            )
+            binding.fabCreate.backgroundTintList =
+                android.content.res.ColorStateList.valueOf(translucent)
+        }
     }
 
     /** ツールバータイトルから起点ストレージを切り替える */
@@ -1114,13 +1131,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 container.addView(itemView)
             }
+            GlassTheme.applyToDialogSurface(view)
             sheet.setContentView(view)
             sheet.show()
         } else {
-            MaterialAlertDialogBuilder(this)
+            val dialog = MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setItems(items.toTypedArray()) { _, which -> onSelect(which) }
                 .show()
+            dialog.window?.decorView?.let { GlassTheme.applyToDialogSurface(it) }
         }
     }
 
