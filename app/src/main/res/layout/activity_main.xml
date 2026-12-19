@@ -25,10 +25,13 @@
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:background="@android:color/transparent"
                 android:titleTextColor="?attr/colorOnSurface"
-                app:title="@string/app_name" />
+                app:title="@string/app_name"
+                app:titleTextAppearance="@style/TextAppearance.PrivFm.ToolbarTitle"
+                app:subtitleTextAppearance="@style/TextAppearance.PrivFm.ToolbarSubtitle" />
 
             <!-- Path Bar 36dp: 上へ + パンくず(長押しでパス指定) + 再読み込み -->
             <LinearLayout
@@ -50,7 +53,11 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    android:paddingEnd="8dp"
+                    android:clipToPadding="false"
+                    android:fadingEdge="horizontal"
+                    android:requiresFadingEdge="horizontal">
 
                     <LinearLayout
                         android:id="@+id/breadcrumbContainer"
@@ -98,7 +105,7 @@
                 android:layout_height="match_parent"
                 android:background="?attr/colorSurface"
                 android:clipToPadding="false"
-                android:paddingBottom="16dp" />
+                android:paddingBottom="88dp" />
 
             <!-- 空状態(空フォルダ/検索結果なし/隠しファイルのみ) -->
             <TextView
@@ -172,19 +179,19 @@
             android:id="@+id/bottomBarNormal"
             android:tag="glass_chrome"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:background="?attr/colorSurfaceContainer">
 
-            <Button android:id="@+id/bottomUp" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomUp" style="@style/Widget.PrivFm.BottomAction"
                 android:text="上へ" app:icon="@drawable/ic_arrow_upward" />
-            <Button android:id="@+id/bottomPaste" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomPaste" style="@style/Widget.PrivFm.BottomAction"
                 android:text="貼り付け" app:icon="@drawable/ic_paste" />
-            <Button android:id="@+id/bottomNew" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomNew" style="@style/Widget.PrivFm.BottomAction"
                 android:text="新規" app:icon="@drawable/ic_add" />
-            <Button android:id="@+id/bottomSort" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomSort" style="@style/Widget.PrivFm.BottomAction"
                 android:text="並び替え" app:icon="@drawable/ic_sort" />
-            <Button android:id="@+id/bottomSelect" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomSelect" style="@style/Widget.PrivFm.BottomAction"
                 android:text="選択" app:icon="@drawable/ic_select" />
         </LinearLayout>
 
@@ -192,20 +199,20 @@
             android:id="@+id/bottomBarSelection"
             android:tag="glass_chrome"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:visibility="gone"
             android:background="?attr/colorSurfaceContainer">
 
-            <Button android:id="@+id/bottomCopy" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomCopy" style="@style/Widget.PrivFm.BottomAction"
                 android:text="コピー" app:icon="@drawable/ic_copy" />
-            <Button android:id="@+id/bottomCut" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomCut" style="@style/Widget.PrivFm.BottomAction"
                 android:text="切り取り" app:icon="@drawable/ic_cut" />
-            <Button android:id="@+id/bottomCompress" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomCompress" style="@style/Widget.PrivFm.BottomAction"
                 android:text="圧縮" app:icon="@drawable/ic_archive" />
-            <Button android:id="@+id/bottomDelete" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomDelete" style="@style/Widget.PrivFm.BottomAction"
                 android:text="削除" app:icon="@drawable/ic_delete" />
-            <Button android:id="@+id/bottomMore" style="@style/Widget.PrivFm.BottomAction"
+            <com.google.android.material.button.MaterialButton android:id="@+id/bottomMore" style="@style/Widget.PrivFm.BottomAction"
                 android:text="その他" app:icon="@drawable/ic_more_vert" />
         </LinearLayout>
 

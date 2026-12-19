@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("app.cash.paparazzi")
 }
 
 // GitHub Actions側でSecretsを環境変数として渡す想定。
@@ -24,8 +25,8 @@ android {
         applicationId = "com.privfm.explorer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 19
-        versionName = "5.9.0"
+        versionCode = 20
+        versionName = "5.9.1"
     }
 
     signingConfigs {
@@ -98,4 +99,15 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+// Paparazzi(LayoutLib)描画はテストJVMの既定512mでは不足するため増やす
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+}
+tasks.withType<Test>().configureEach {
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

@@ -115,7 +115,7 @@ class FileAdapter(
         if (selected) {
             holder.iconView.setImageResource(R.drawable.ic_check_circle)
             holder.iconView.imageTintList = ColorStateList.valueOf(
-                UiTheme.themeColor(context as android.app.Activity, androidx.appcompat.R.attr.colorPrimary)
+                UiTheme.themeColor(context, androidx.appcompat.R.attr.colorPrimary)
             )
         } else {
             val (iconRes, tintRes) = iconFor(entry)

@@ -66,7 +66,7 @@ object UiTheme {
             Configuration.UI_MODE_NIGHT_YES
 
     /** テーマ属性の色を解決する */
-    fun themeColor(activity: Activity, attr: Int): Int {
+    fun themeColor(activity: android.content.Context, attr: Int): Int {
         val value = TypedValue()
         return if (activity.theme.resolveAttribute(attr, value, true)) {
             if (value.resourceId != 0) activity.getColor(value.resourceId) else value.data

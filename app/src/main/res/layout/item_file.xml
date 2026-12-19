@@ -12,7 +12,7 @@
          タップ領域になっていた。以前は44dp角のみだったため、それに合わせて拡大した。 -->
     <FrameLayout
         android:id="@+id/iconTapArea"
-        android:layout_width="44dp"
+        android:layout_width="48dp"
         android:layout_height="match_parent"
         android:background="?attr/selectableItemBackground">
 
