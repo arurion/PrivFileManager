@@ -36,16 +36,23 @@ import androidx.annotation.RequiresApi
  * ヘッダー(CHROME)はスクロール中の毎フレーム屈折を諦め、環境光の上に
  * 純ティントと縦光沢・縁の断面だけを置く。
  *
- * - API 33以降: AGSL。背後像を21タップの二項ガウス近似でぼかし + saturate(1.35)し、
+ * - API 33以降: AGSL。背後像のプリブラー(分離ガウス+適応ダウン
+ *   サンプリング、σ/0.65σの2段)をブレンド + saturate(1.35)し、
  *   縁ベベル(12dp)内だけスネルの法則(IOR 1.52)で屈折させる。
  *   色収差は3バンド、フレネルとBeer-Lambert吸収は弱く添える。
  *   中央部は歪ませない。屈折の考え方はGemini作HTMLプロトタイプ
  *   (WebGL 5パス)から選別して取り入れたもので、斜め反射帯・
  *   GGX鏡面・ポインタ映り込みは金属光沢化を避けて採用していない
- * - API 31〜32: RenderEffectのぼかし(4dp)+彩度(1.35)+一様オフセット
- *   (1.5dp)。縁だけ曲げる非線形屈折はこの経路ではできない
- * - API 31未満: OpenGLオフスクリーン(GlassGlRenderer)で背後像を
- *   テクスチャとしてぼかし+彩度+縁屈折し、Bitmap化して貼る
+ * - API 31〜32: プリブラー済み背後像へRenderEffectの彩度(1.35)+
+ *   一様オフセット(1.5dp)。縁だけ曲げる非線形屈折はこの経路ではできない
+ * - API 31未満: OpenGLオフスクリーン(GlassGlRenderer)でFBOプリブラー
+ *   (分離ガウス2段)+彩度+縁屈折し、Bitmap化して貼る
+ *
+ * ぼかし(5.5.19)は全経路でプリブラー方式に揃えた。背後像を直接
+ * 多タップでサンプルすると、ぼかしを大きくしたときにタップ間隔が
+ * 広すぎて疎サンプリングのゴースト・滲みが出るため、作業解像度を
+ * σで決めて分離ガウスで事前にぼかし、シェーダーは1〜3回サンプル
+ * するだけにする(GlassBlur)。
  *
  * シェーダーの種類(5.5.11)は設定で選べる。対応していない種類は
  * 使える最も近い経路へ落とし、描画失敗時も下位経路を順に試す。
@@ -120,6 +127,9 @@ class GlassDrawable(
     private var glRenderOriginY: Float = backdropOriginY
     private var node: RenderNode? = null
     private var nodeKey: String? = null
+    // プリブラー(CPU版)のキャッシュ。背後像とパラメータが同じ間は使い回す
+    private var preblur: GlassPreblur.Result? = null
+    private var preblurBackdrop: Bitmap? = null
 
     /** 開く瞬間の背後キャプチャを差し替える。originは面の左上の背後座標(px) */
     fun setBackdrop(bitmap: Bitmap?, originX: Float, originY: Float, scale: Float = BACKDROP_SCALE) {
@@ -133,6 +143,8 @@ class GlassDrawable(
         glBackdrop = null
         node = null
         nodeKey = null
+        preblur = null
+        preblurBackdrop = null
         invalidateSelf()
     }
 
@@ -191,24 +203,42 @@ class GlassDrawable(
         drawEdges(canvas, rect, radius)
     }
 
-    /** API 33+: AGSLで背後像のぼかし+彩度+縁屈折、または枠のティント+縦光沢 */
+    /** 背後像のプリブラー2段。同じ背後像の間はキャッシュを使い回す */
+    private fun preblurOf(bmp: Bitmap): GlassPreblur.Result {
+        val cached = preblur?.takeIf { preblurBackdrop === bmp }
+        if (cached != null) return cached
+        val created = GlassPreblur.create(bmp, params.blurDp, density, backdropScale)
+        preblur = created
+        preblurBackdrop = bmp
+        return created
+    }
+
+    /** API 33+: AGSLで背後像のプリブラー+彩度+縁屈折、または枠のティント+縦光沢 */
     @RequiresApi(33)
     private fun drawShader(canvas: Canvas, rect: RectF, radius: Float): Boolean {
         return try {
             val s = shader ?: RuntimeShader(AGSL).also { shader = it }
             val bmp = backdrop
             if (bmp != null) {
-                val bitmapShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                // BitmapShaderのlocalMatrixはBitmap座標→描画面座標の変換で、
-                // サンプリング時は逆変換が掛かる。面ローカル座標cの背後は
-                // Bitmap座標 (c + origin) * scale なので、localMatrixには
-                // その逆写像 q -> q / scale - origin を渡す(5.5.17)
-                val matrix = Matrix().apply {
-                    setScale(1f / backdropScale, 1f / backdropScale)
-                    postTranslate(-backdropOriginX, -backdropOriginY)
+                // プリブラー2段(σ / 0.65σ)を入力シェーダーとして渡し、
+                // AGSL側はベベルゾーンでブレンドするだけにする(5.5.19)
+                val pre = preblurOf(bmp)
+                fun bitmapShaderOf(b: Bitmap): BitmapShader {
+                    val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    // BitmapShaderのlocalMatrixはBitmap座標→描画面座標の変換で、
+                    // サンプリング時は逆変換が掛かる。面ローカル座標cの背後は
+                    // Bitmap座標 (c + origin) * scale なので、localMatrixには
+                    // その逆写像 q -> q / scale - origin を渡す(5.5.17)。
+                    // scaleはプリブラーの作業スケール(画面px→テクセル)
+                    val matrix = Matrix().apply {
+                        setScale(1f / pre.scale, 1f / pre.scale)
+                        postTranslate(-backdropOriginX, -backdropOriginY)
+                    }
+                    shader.setLocalMatrix(matrix)
+                    return shader
                 }
-                bitmapShader.setLocalMatrix(matrix)
-                s.setInputShader("backdrop", bitmapShader)
+                s.setInputShader("backdropBlur", bitmapShaderOf(pre.blur))
+                s.setInputShader("backdropSharp", bitmapShaderOf(pre.sharp))
             }
             s.setFloatUniform("size", rect.width(), rect.height())
             s.setFloatUniform(
@@ -220,8 +250,6 @@ class GlassDrawable(
             s.setFloatUniform("dark", if (night) 1f else 0f)
             s.setFloatUniform("hasBackdrop", if (bmp != null) 1f else 0f)
             s.setFloatUniform("density", density)
-            s.setFloatUniform("backdropScale", backdropScale)
-            s.setFloatUniform("blurDp", params.blurDp)
             s.setFloatUniform("saturation", params.saturation)
             s.setFloatUniform("refractScale", params.refractionScale)
             s.setFloatUniform("bevelDp", params.bevelDp)
@@ -243,9 +271,10 @@ class GlassDrawable(
     }
 
     /**
-     * API 31〜32: 背後像をRenderNodeへ描き、ぼかし(Skiaのガウスで、
-     * 5.5.18の二項カーネルと同系)+彩度+一様オフセット
-     * (屈折の代替)を掛けてからティントと縦光沢を重ねる。
+     * API 31〜32: プリブラー済み背後像をRenderNodeへ描き、彩度+
+     * 一様オフセット(屈折の代替)を掛けてからティントと縦光沢を重ねる。
+     * ぼかし自体は他経路と同じプリブラー(分離ガウス)で済ませるので、
+     * Skiaのぼかし半径とσの換算ずれは起きない(5.5.19)。
      */
     @RequiresApi(31)
     private fun drawBlurredNode(canvas: Canvas, rect: RectF, radius: Float): Boolean {
@@ -260,23 +289,13 @@ class GlassDrawable(
                 node = it
                 nodeKey = key
                 it.setPosition(0, 0, w, h)
-                val blur = params.blurDp * density
                 val saturation = android.graphics.ColorMatrix().apply {
                     setSaturation(params.saturation)
                 }
                 val offset = 1.5f * density * params.refractionScale
-                val colorEffect = RenderEffect.createColorFilterEffect(
+                val inner = RenderEffect.createColorFilterEffect(
                     android.graphics.ColorMatrixColorFilter(saturation)
                 )
-                // ぼかし0ではblur効果自体を外す(半径0のblurは作れない)
-                val inner = if (blur > 0f) {
-                    RenderEffect.createChainEffect(
-                        colorEffect,
-                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
-                    )
-                } else {
-                    colorEffect
-                }
                 it.setRenderEffect(
                     if (offset != 0f) {
                         RenderEffect.createChainEffect(
@@ -288,16 +307,30 @@ class GlassDrawable(
                 )
                 val c = it.beginRecording(w, h)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                // オフセットで縁が欠けないよう、背後像を少し広げて描く
+                // プリブラー済み背後像を、オフセットで縁が欠けないよう
+                // 少し広げて描く。座標はプリブラーの作業スケールで換算し、
+                // 画像の外へ出る分はsrc/dstを比例して切り詰める
+                val pre = preblurOf(bmp)
                 val expand = 4f * density
-                val src = Rect(
-                    ((backdropOriginX - expand) * backdropScale).toInt(),
-                    ((backdropOriginY - expand) * backdropScale).toInt(),
-                    ((backdropOriginX + w + expand) * backdropScale).toInt(),
-                    ((backdropOriginY + h + expand) * backdropScale).toInt()
-                )
-                val dst = RectF(-expand, -expand, w + expand, h + expand)
-                c.drawBitmap(bmp, src, dst, p)
+                var srcL = (backdropOriginX - expand) * pre.scale
+                var srcT = (backdropOriginY - expand) * pre.scale
+                var srcR = (backdropOriginX + w + expand) * pre.scale
+                var srcB = (backdropOriginY + h + expand) * pre.scale
+                var dstL = -expand
+                var dstT = -expand
+                var dstR = w + expand
+                var dstB = h + expand
+                if (srcL < 0f) { dstL -= srcL / pre.scale; srcL = 0f }
+                if (srcT < 0f) { dstT -= srcT / pre.scale; srcT = 0f }
+                if (srcR > pre.blur.width) {
+                    dstR -= (srcR - pre.blur.width) / pre.scale; srcR = pre.blur.width.toFloat()
+                }
+                if (srcB > pre.blur.height) {
+                    dstB -= (srcB - pre.blur.height) / pre.scale; srcB = pre.blur.height.toFloat()
+                }
+                val src = Rect(srcL.toInt(), srcT.toInt(), srcR.toInt(), srcB.toInt())
+                val dst = RectF(dstL, dstT, dstR, dstB)
+                if (!src.isEmpty) c.drawBitmap(pre.blur, src, dst, p)
                 it.endRecording()
             }
             canvas.save()
@@ -469,7 +502,7 @@ class GlassDrawable(
         const val BACKDROP_SCALE = 0.5f
 
         /**
-         * 背後像がある面: 21タップ二項ガウスぼかし + saturate(1.35) + 縁ベベル屈折。
+         * 背後像がある面: プリブラー2段のブレンド + saturate(1.35) + 縁ベベル屈折。
          * 背後像が無い枠: 純ティント + 縦光沢。斜め反射帯は描かない。
          */
         private const val AGSL = """
@@ -479,8 +512,6 @@ class GlassDrawable(
             uniform float dark;
             uniform float hasBackdrop;
             uniform float density;
-            uniform float backdropScale;
-            uniform float blurDp;
             uniform float saturation;
             uniform float refractScale;
             uniform float bevelDp;
@@ -488,7 +519,8 @@ class GlassDrawable(
             uniform float fresnelScale;
             uniform float absorbScale;
             uniform float sheenScale;
-            uniform shader backdrop;
+            uniform shader backdropBlur;
+            uniform shader backdropSharp;
 
             // Interleaved Gradient Noise(霜の粒状感)
             float ign(float2 p) {
@@ -510,42 +542,17 @@ class GlassDrawable(
                 return clamp(circ * 0.72 + smoothSlope * 0.28, 0.0, 3.6);
             }
 
-            // ぼかしカーネル(5.5.18): 1次元二項係数[1,4,6,4,1]の
-            // 外積(ガウス近似)から重みの小さい四隅を落とした21タップ。
-            // 旧9タップは中心0.20+半径blurの円周8点各0.10という輪状で、
-            // 明るい要素の輪郭が8方向へ複製されて二重輪郭・円盤状の
-            // 滲み(遠くの電灯のような見え方)になっていた。中心へ重みを
-            // 寄せ、距離とともに単調に減らすことで単一の柔らかい縁にする。
-            // 刻みd=0.62*blurで旧カーネルとRMS半径(sigma)をほぼ揃え、
-            // ぼかし量の感覚は変えない。平均はsRGB値のまま行い、リニア化
-            // (Gem.txtのcol*col)で明点のエネルギーを保存して滲みを
-            // 強めることはしない
-            float3 sampleBlurred(float2 c, float blur) {
-                if (blur < 0.01) return backdrop.eval(c).rgb;
-                float d = blur * 0.62;
-                float3 bg = backdrop.eval(c).rgb * 0.142857;
-                bg += backdrop.eval(c + float2(d, 0.0)).rgb * 0.095238;
-                bg += backdrop.eval(c - float2(d, 0.0)).rgb * 0.095238;
-                bg += backdrop.eval(c + float2(0.0, d)).rgb * 0.095238;
-                bg += backdrop.eval(c - float2(0.0, d)).rgb * 0.095238;
-                bg += backdrop.eval(c + float2(d, d)).rgb * 0.063492;
-                bg += backdrop.eval(c + float2(-d, d)).rgb * 0.063492;
-                bg += backdrop.eval(c + float2(d, -d)).rgb * 0.063492;
-                bg += backdrop.eval(c - float2(d, d)).rgb * 0.063492;
-                float e = d * 2.0;
-                bg += backdrop.eval(c + float2(e, 0.0)).rgb * 0.023810;
-                bg += backdrop.eval(c - float2(e, 0.0)).rgb * 0.023810;
-                bg += backdrop.eval(c + float2(0.0, e)).rgb * 0.023810;
-                bg += backdrop.eval(c - float2(0.0, e)).rgb * 0.023810;
-                bg += backdrop.eval(c + float2(e, d)).rgb * 0.015873;
-                bg += backdrop.eval(c + float2(e, -d)).rgb * 0.015873;
-                bg += backdrop.eval(c - float2(e, d)).rgb * 0.015873;
-                bg += backdrop.eval(c - float2(e, -d)).rgb * 0.015873;
-                bg += backdrop.eval(c + float2(d, e)).rgb * 0.015873;
-                bg += backdrop.eval(c + float2(-d, e)).rgb * 0.015873;
-                bg += backdrop.eval(c - float2(d, e)).rgb * 0.015873;
-                bg += backdrop.eval(c - float2(-d, e)).rgb * 0.015873;
-                return bg;
+            // プリブラー2段のブレンド(5.5.19)。ぼかし本体は分離ガウス+
+            // 適応ダウンサンプリングで事前に作ってあり(GlassBlur)、
+            // ここでは中央部のσとベベル部の0.65σを混ぜるだけ。
+            // 背後像を直接多タップで読むと、ぼかしを大きくしたときに
+            // タップ間隔が広すぎて疎サンプリングのゴースト・滲みが出る
+            float3 samplePreblurred(float2 c, float bevelZone) {
+                return mix(
+                    backdropBlur.eval(c).rgb,
+                    backdropSharp.eval(c).rgb,
+                    bevelZone
+                );
             }
 
             half4 main(float2 coord) {
@@ -584,17 +591,16 @@ class GlassDrawable(
                 float3 n = normalize(float3(-dir * slope * 0.85, 1.0));
                 float3 r = refract(float3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
                 float2 refractOffset = r.xy * 14.0 * density * refractScale;
-                float blur = blurDp * density * (1.0 - 0.35 * bevelZone);
 
                 // 色収差(3バンド): 波長で屈折率が違う分だけずらし量を変える。
                 // ベベル外では屈折ずれが0で3回とも同じ結果になるため、
-                // 中央部は1回だけサンプリングする(5.5.18)
-                float3 bg = sampleBlurred(coord + refractOffset, blur);
+                // 中央部は1回だけサンプリングする
+                float3 bg = samplePreblurred(coord + refractOffset, bevelZone);
                 if (bevelZone > 0.001 && chromaSpread > 0.0001) {
-                    bg.r = sampleBlurred(
-                        coord + refractOffset * (1.0 - chromaSpread), blur).r;
-                    bg.b = sampleBlurred(
-                        coord + refractOffset * (1.0 + chromaSpread), blur).b;
+                    bg.r = samplePreblurred(
+                        coord + refractOffset * (1.0 - chromaSpread), bevelZone).r;
+                    bg.b = samplePreblurred(
+                        coord + refractOffset * (1.0 + chromaSpread), bevelZone).b;
                 }
 
                 // saturate(1.35): 背後像の彩度をブーストしてカラーガラスにする
