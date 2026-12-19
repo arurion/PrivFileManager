@@ -9,15 +9,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ItemFileBinding
-import com.privfm.explorer.databinding.ItemFileGridBinding
-import com.privfm.explorer.util.AppPreferences
-import com.privfm.explorer.util.ListDensity
-import com.privfm.explorer.util.UiTheme
-import com.privfm.explorer.util.ViewMode
-import android.util.TypedValue
-import android.view.View
-import android.widget.ImageView
-import android.widget.TextView
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
 import java.text.SimpleDateFormat
@@ -41,14 +32,7 @@ class FileAdapter(
     private val onToggleSelect: (FileEntry) -> Unit = {}
 ) : RecyclerView.Adapter<FileAdapter.VH>() {
 
-    inner class VH(
-        itemView: View,
-        val iconView: ImageView,
-        val iconTapArea: View,
-        val nameView: TextView,
-        val metaView: TextView,
-        val sizeView: TextView? = null
-    ) : RecyclerView.ViewHolder(itemView)
+    inner class VH(val binding: ItemFileBinding) : RecyclerView.ViewHolder(binding.root)
 
     fun submitList(newItems: List<FileEntry>) {
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -71,41 +55,30 @@ class FileAdapter(
         if (index >= 0) notifyItemChanged(index)
     }
 
-    override fun getItemViewType(position: Int): Int =
-        if (AppPreferences.viewMode == ViewMode.GRID && !items[position].isParentEntry) 1 else 0
-
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val inflater = LayoutInflater.from(parent.context)
-        return if (viewType == 1) {
-            val b = ItemFileGridBinding.inflate(inflater, parent, false)
-            VH(b.root, b.iconView, b.iconTapArea, b.nameView, b.metaView)
-        } else {
-            val b = ItemFileBinding.inflate(inflater, parent, false)
-            VH(b.root, b.iconView, b.iconTapArea, b.nameView, b.metaView, b.sizeView)
-        }
+        val binding = ItemFileBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(binding)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
         val context = holder.itemView.context
-        applyDisplaySettings(holder)
 
         if (entry.isParentEntry) {
-            holder.iconView.setImageResource(R.drawable.ic_arrow_upward)
-            holder.iconView.imageTintList = ColorStateList.valueOf(
+            holder.binding.iconView.setImageResource(R.drawable.ic_arrow_upward)
+            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(context, R.color.text_secondary)
             )
-            holder.nameView.text = context.getString(R.string.up_directory)
-            holder.metaView.text = ""
-            holder.sizeView?.text = ""
-            holder.itemView.setBackgroundResource(R.drawable.bg_file_row)
+            holder.binding.nameView.text = context.getString(R.string.up_directory)
+            holder.binding.metaView.text = ""
+            holder.itemView.background = null
             holder.itemView.isSelected = false
             holder.itemView.contentDescription = context.getString(R.string.up_directory)
             holder.itemView.setOnClickListener { onClick(entry) }
             holder.itemView.setOnLongClickListener { true }
-            holder.iconTapArea.setOnClickListener(null)
-            holder.iconTapArea.isClickable = false
-            holder.iconTapArea.isFocusable = false
+            holder.binding.iconTapArea.setOnClickListener(null)
+            holder.binding.iconTapArea.isClickable = false
+            holder.binding.iconTapArea.isFocusable = false
             return
         }
 
@@ -113,28 +86,23 @@ class FileAdapter(
         val selected = selectionMode && isSelected(entry)
 
         if (selected) {
-            holder.iconView.setImageResource(R.drawable.ic_check_circle)
-            holder.iconView.imageTintList = ColorStateList.valueOf(
-                UiTheme.themeColor(context, androidx.appcompat.R.attr.colorPrimary)
+            holder.binding.iconView.setImageResource(R.drawable.ic_check_circle)
+            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(context, R.color.chrome_tint)
             )
         } else {
             val (iconRes, tintRes) = iconFor(entry)
-            holder.iconView.setImageResource(iconRes)
-            holder.iconView.imageTintList = ColorStateList.valueOf(
+            holder.binding.iconView.setImageResource(iconRes)
+            holder.binding.iconView.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(context, tintRes)
             )
         }
 
-        holder.nameView.text = entry.name
-        holder.metaView.text = metaLabel(entry, includeSize = holder.sizeView == null)
-        holder.sizeView?.text = if (AppPreferences.showSize && !entry.isDirectory) {
-            humanReadableSize(entry.sizeBytes)
-        } else {
-            ""
-        }
+        holder.binding.nameView.text = entry.name
+        holder.binding.metaView.text = metaLabel(entry)
 
         holder.itemView.setBackgroundResource(
-            if (selected) R.drawable.bg_selected_row else R.drawable.bg_file_row
+            if (selected) R.drawable.bg_selected_row else 0
         )
         holder.itemView.isSelected = selected
         holder.itemView.contentDescription = buildString {
@@ -149,33 +117,13 @@ class FileAdapter(
         holder.itemView.setOnLongClickListener { onLongClick(entry) }
 
         // アイコン部分のタップは選択トグル(選択モードでなくても)
-        holder.iconTapArea.isClickable = true
-        holder.iconTapArea.isFocusable = true
-        holder.iconTapArea.contentDescription = "${entry.name}を選択"
-        holder.iconTapArea.setOnClickListener { onToggleSelect(entry) }
+        holder.binding.iconTapArea.isClickable = true
+        holder.binding.iconTapArea.isFocusable = true
+        holder.binding.iconTapArea.contentDescription = "${entry.name}を選択"
+        holder.binding.iconTapArea.setOnClickListener { onToggleSelect(entry) }
     }
 
     override fun getItemCount(): Int = items.size
-
-    private fun applyDisplaySettings(holder: VH) {
-        val density = AppPreferences.listDensity
-        val font = AppPreferences.listFontScale
-        val grid = AppPreferences.viewMode == ViewMode.GRID
-        holder.nameView.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP, if (grid) font.nameSp - 2f else font.nameSp
-        )
-        holder.metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, font.metaSp)
-        holder.sizeView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, font.metaSp)
-        if (!grid) {
-            val minHeightDp = when (density) {
-                ListDensity.COMPACT -> 44
-                ListDensity.COMFORTABLE -> 52
-                ListDensity.SPACIOUS -> 64
-            }
-            holder.itemView.minimumHeight =
-                (minHeightDp * holder.itemView.resources.displayMetrics.density).toInt()
-        }
-    }
 
     private fun iconFor(entry: FileEntry): Pair<Int, Int> {
         if (entry.isSymlink) return R.drawable.ic_symlink to R.color.icon_generic
@@ -193,18 +141,12 @@ class FileAdapter(
         }
     }
 
-    private fun metaLabel(entry: FileEntry, includeSize: Boolean = true): String {
+    private fun metaLabel(entry: FileEntry): String {
         val parts = mutableListOf<String>()
-        if (AppPreferences.showPermissions && entry.permissions.isNotBlank()) {
-            parts += entry.permissions
-        }
-        if (AppPreferences.showOwner && entry.owner.isNotBlank()) {
-            parts += "${entry.owner}:${entry.group}"
-        }
-        if (includeSize && AppPreferences.showSize && !entry.isDirectory) {
-            parts += humanReadableSize(entry.sizeBytes)
-        }
-        if (AppPreferences.showDate && entry.lastModifiedMillis > 0) {
+        parts += entry.permissions
+        parts += "${entry.owner}:${entry.group}"
+        if (!entry.isDirectory) parts += humanReadableSize(entry.sizeBytes)
+        if (entry.lastModifiedMillis > 0) {
             parts += SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
                 .format(Date(entry.lastModifiedMillis))
         }

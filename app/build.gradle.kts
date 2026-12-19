@@ -25,8 +25,8 @@ android {
         applicationId = "com.privfm.explorer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "5.11.0"
+        versionCode = 23
+        versionName = "5.5.1"
     }
 
     signingConfigs {
@@ -104,10 +104,4 @@ dependencies {
 // Paparazzi(LayoutLib)描画はテストJVMの既定512mでは不足するため増やす
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
-}
-tasks.withType<Test>().configureEach {
-    testLogging {
-        showStandardStreams = true
-        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    }
 }

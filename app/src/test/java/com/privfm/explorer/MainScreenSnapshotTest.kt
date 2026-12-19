@@ -72,9 +72,8 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
             isSelected = { selected.contains(it.path) },
             onToggleSelect = {}
         )
-        binding.fabCreate.visibility = View.GONE // 下部バー表示時は実機でもFABを重ねない
-        binding.bottomBarNormal.visibility = if (selection) View.GONE else View.VISIBLE
-        binding.bottomBarSelection.visibility = if (selection) View.VISIBLE else View.GONE
+        // 5.5.0構成: 下部バーはなく、新規作成はFABのみ
+        binding.fabCreate.visibility = View.VISIBLE
         if (emptyText != null) {
             binding.emptyView.visibility = View.VISIBLE
             binding.emptyView.text = emptyText
@@ -99,7 +98,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "内部ストレージ ▾",
-                "通常権限 · 名前↑ · 9件",
+                "モード: 通常権限 / 並び: 名前↑",
                 listOf("内部ストレージ"),
                 sampleEntries()
             )
@@ -110,7 +109,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "2件 · 16 MB",
-                "通常権限 · 名前↑ · 9件",
+                "モード: 通常権限 / 並び: 名前↑",
                 listOf("内部ストレージ"),
                 sampleEntries(),
                 selection = true
@@ -122,7 +121,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "内部ストレージ ▾",
-                "Shizuku · 更新日時↓ · 9件 / 隠し表示",
+                "モード: Shizuku / 並び: 更新日時↓ / 隠し表示",
                 listOf(
                     "内部ストレージ", "Android", "data", "com.example.verylongpackagename",
                     "files", "documents", "2026", "12", "backup"
@@ -136,7 +135,7 @@ abstract class MainScreenSnapshotBase(night: Boolean) {
         paparazzi.snapshot(
             screen(
                 "Download ▾",
-                "通常権限 · 名前↑ · 0件",
+                "モード: 通常権限 / 並び: 名前↑",
                 listOf("内部ストレージ", "Download"),
                 listOf(entry("..", dir = true).copy(isParentEntry = true)),
                 emptyText = "このフォルダは空です"

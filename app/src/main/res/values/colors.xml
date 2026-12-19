@@ -10,26 +10,26 @@
       不透明等価色(*_opaque)は、ドロワーやダイアログなど下の文字が透けると
       読めなくなる面と、ガラス効果オフ時の縮退に使う。
     -->
-    <color name="bg_base">#F4F5F7</color>
-    <color name="bg_gradient_start">#FFFFFF</color>
-    <color name="bg_gradient_mid">#F4F5F7</color>
-    <color name="bg_gradient_end">#ECEEF1</color>
+    <color name="bg_base">#EAF5FF</color>
+    <color name="bg_gradient_start">#F6FAFF</color>
+    <color name="bg_gradient_mid">#E6F2FF</color>
+    <color name="bg_gradient_end">#ECEFFF</color>
 
     <color name="glass_tint">#68B4FF</color>
     <color name="glass_inactive">#2468B4FF</color>
     <color name="glass_wide">#3368B4FF</color>
     <color name="glass_standard">#5768B4FF</color>
     <color name="glass_active">#8A68B4FF</color>
-    <color name="glass_inactive_opaque">#EDEFF2</color>
-    <color name="glass_wide_opaque">#E7EAEE</color>
-    <color name="glass_standard_opaque">#DEE3E9</color>
-    <color name="glass_active_opaque">#CBD5E1</color>
+    <color name="glass_inactive_opaque">#D8ECFF</color>
+    <color name="glass_wide_opaque">#D0E8FF</color>
+    <color name="glass_standard_opaque">#BEDFFF</color>
+    <color name="glass_active_opaque">#A4D2FF</color>
     <color name="glass_sheen_top">#40FFFFFF</color>
     <color name="glass_sheen_bottom">#00FFFFFF</color>
 
-    <color name="content_surface">#CCFFFFFF</color>
-    <color name="content_surface_opaque">#FFFFFF</color>
-    <color name="surface_variant">#E7EAEE</color>
+    <color name="content_surface">#A3FFFFFF</color>
+    <color name="content_surface_opaque">#F7FBFF</color>
+    <color name="surface_variant">#DCEBF8</color>
 
     <!-- アクセント(実行ボタン・FAB・強調)。白文字で4.5:1以上を確保する濃さ -->
     <color name="chrome_tint">#1F6FEB</color>
@@ -38,26 +38,26 @@
     <color name="accent_pop">#F472B6</color>
 
     <!-- 縁: 下端の引き締めと上端のハイライト(光源は左上) -->
-    <color name="chrome_edge">#2E1A1C1E</color>
+    <color name="chrome_edge">#701E3A64</color>
     <color name="chrome_edge_highlight">#C7FFFFFF</color>
-    <color name="color_outline">#9AA3AD</color>
-    <color name="scrim">#4D000000</color>
+    <color name="color_outline">#8AA9C4</color>
+    <color name="scrim">#331E3A64</color>
 
-    <color name="text_primary">#1A1C1E</color>
-    <color name="text_secondary">#59636E</color>
-    <color name="text_on_chrome">#1A1C1E</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#3D5A78</color>
+    <color name="text_on_chrome">#0F172A</color>
 
     <color name="state_selected">#4D68B4FF</color>
     <color name="state_pressed">#3368B4FF</color>
 
     <color name="danger">#B4233A</color>
 
-    <color name="inverse_surface">#2B2F36</color>
-    <color name="inverse_on_surface">#F4F5F7</color>
+    <color name="inverse_surface">#12263F</color>
+    <color name="inverse_on_surface">#EAF5FF</color>
     <color name="inverse_primary">#8FC2FF</color>
 
     <!-- ファイル種別アイコンの色(トーンを揃えた判別用の色) -->
-    <color name="icon_folder">#D98E1B</color>
+    <color name="icon_folder">#1F6FEB</color>
     <color name="icon_image">#C2437B</color>
     <color name="icon_video">#6D4AC8</color>
     <color name="icon_audio">#0E7C86</color>
@@ -67,9 +67,4 @@
     <color name="icon_code">#1F6FEB</color>
     <color name="icon_document">#47617E</color>
     <color name="icon_generic">#5B7A99</color>
-    <color name="chrome_bar">#0B5A50</color>
-    <color name="on_chrome_bar">#FFFFFF</color>
-    <color name="on_chrome_bar_variant">#C7E3DE</color>
-    <color name="bottom_bar">#EDEDED</color>
-    <color name="row_divider">#C9CDD2</color>
 </resources>

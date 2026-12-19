@@ -4,21 +4,21 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="?attr/colorSurface">
+    android:background="@drawable/bg_environment">
 
     <LinearLayout
         android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="?attr/colorSurfaceContainer">
+        android:background="@drawable/bg_chrome_glass">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/appDataToolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@android:color/transparent"
-            android:titleTextColor="?attr/colorOnSurface"
+            android:titleTextColor="@color/text_on_chrome"
             app:title="@string/menu_app_data" />
 
         <TextView
@@ -27,7 +27,7 @@
             android:paddingHorizontal="16dp"
             android:paddingBottom="10dp"
             android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/text_secondary"
             android:text="debuggable=true のアプリのみ一覧表示されます (run-as対象)" />
 
     </LinearLayout>
@@ -42,7 +42,7 @@
             android:tag="glass_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="?attr/colorSurface" />
+            android:background="@drawable/bg_content" />
 
         <TextView
             android:id="@+id/appEmptyView"
@@ -52,7 +52,7 @@
             android:padding="32dp"
             android:gravity="center"
             android:textSize="14sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/text_secondary"
             android:visibility="gone" />
     </FrameLayout>
 

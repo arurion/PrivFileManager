@@ -24,7 +24,7 @@
         android:paddingTop="8dp"
         android:paddingBottom="12dp"
         android:textSize="14sp"
-        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textColor="@color/text_secondary"
         android:maxLines="1"
         android:ellipsize="middle" />
 

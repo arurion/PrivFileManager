@@ -8,12 +8,12 @@
     -->
     <style name="Theme.PrivFileManager" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">@color/surface_variant</item>
+        <item name="android:statusBarColor">@color/glass_standard_opaque</item>
         <item name="android:navigationBarColor">@color/bg_base</item>
-        <item name="android:windowBackground">@color/bg_base</item>
+        <item name="android:windowBackground">@drawable/bg_environment</item>
         <item name="colorPrimary">@color/chrome_tint</item>
         <item name="colorOnPrimary">@color/on_accent</item>
-        <item name="colorPrimaryContainer">@color/surface_variant</item>
+        <item name="colorPrimaryContainer">@color/glass_wide_opaque</item>
         <item name="colorOnPrimaryContainer">@color/text_primary</item>
         <item name="colorSecondary">@color/chrome_tint</item>
         <item name="colorOnSecondary">@color/on_accent</item>
@@ -48,37 +48,4 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">8dp</item>
     </style>
-
-    <style name="Widget.PrivFm.BottomAction" parent="Widget.Material3.Button.TextButton">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">match_parent</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:textSize">10sp</item>
-        <item name="android:paddingStart">2dp</item>
-        <item name="android:paddingEnd">2dp</item>
-        <item name="iconGravity">top</item>
-        <item name="iconSize">20dp</item>
-        <item name="iconPadding">1dp</item>
-        <item name="android:paddingTop">4dp</item>
-        <item name="android:paddingBottom">4dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:textColor">?attr/colorOnSurface</item>
-        <item name="iconTint">?attr/colorOnSurfaceVariant</item>
-    </style>
-    <style name="TextAppearance.PrivFm.ToolbarTitle" parent="TextAppearance.Material3.TitleLarge">
-        <item name="android:textSize">16sp</item>
-        <item name="android:textColor">@color/on_chrome_bar</item>
-    </style>
-    <style name="TextAppearance.PrivFm.ToolbarSubtitle" parent="TextAppearance.Material3.BodySmall">
-        <item name="android:textSize">10sp</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-    </style>
-    <style name="ThemeOverlay.PrivFm.Chrome" parent="">
-        <item name="colorOnSurface">@color/on_chrome_bar</item>
-        <item name="colorOnSurfaceVariant">@color/on_chrome_bar_variant</item>
-        <item name="colorControlNormal">@color/on_chrome_bar</item>
-        <item name="android:textColorPrimary">@color/on_chrome_bar</item>
-        <item name="android:textColorSecondary">@color/on_chrome_bar_variant</item>
-    </style>
-        </resources>
+</resources>

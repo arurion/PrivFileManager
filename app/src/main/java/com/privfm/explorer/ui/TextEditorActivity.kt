@@ -11,7 +11,6 @@ import com.privfm.explorer.R
 import com.privfm.explorer.databinding.ActivityEditorBinding
 import com.privfm.explorer.fs.PrivilegedFileSystem
 import com.privfm.explorer.util.GlassTheme
-import com.privfm.explorer.util.UiTheme
 import com.privfm.explorer.shell.ShellManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,7 +42,6 @@ class TextEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiTheme.apply(this)
         binding = ActivityEditorBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)

@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.privfm.explorer.R
@@ -33,9 +32,6 @@ import com.privfm.explorer.shell.ShizukuShell
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ExternalOpener
 import com.privfm.explorer.util.GlassTheme
-import com.privfm.explorer.util.UiTheme
-import com.privfm.explorer.util.ListDensity
-import com.privfm.explorer.util.ViewMode
 import com.privfm.explorer.util.SafPathResolver
 import com.privfm.explorer.util.TermuxIntegration
 import kotlinx.coroutines.Dispatchers
@@ -119,7 +115,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiTheme.apply(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         GlassTheme.apply(this)
@@ -181,6 +176,11 @@ class MainActivity : AppCompatActivity() {
         // 他アプリからGET_CONTENT/PICK/CREATE_DOCUMENTで呼び出された場合は「選択モード」になる。
         // Fossify File Manager等の実装(独自のDocumentsProviderではなく、アプリ自身をこれらの
         // intent-filterで受ける方式)を参考にした。詳細はNOTICE.mdを参照。
+        if (isPickMode) {
+            supportActionBar?.subtitle = "ファイルを選択してください"
+        } else if (isCreateDocumentMode) {
+            supportActionBar?.subtitle = "保存先のフォルダを選んで下さい"
+        }
 
         Shizuku.addRequestPermissionResultListener(shizukuPermListener)
 
@@ -193,9 +193,7 @@ class MainActivity : AppCompatActivity() {
             onToggleSelect = { entry -> toggleSelection(entry) }
         )
         binding.fileListView.adapter = adapter
-        applyViewMode()
-        setupBottomBars()
-        setupPathBar()
+        binding.fileListView.layoutManager = LinearLayoutManager(this)
 
         setupNavigationDrawer()
 
@@ -326,8 +324,6 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         GlassTheme.apply(this)
         if (::adapter.isInitialized) {
-            applyViewMode()
-            updateBottomBars()
             adapter.notifyDataSetChanged()
             invalidateOptionsMenu()
         }
@@ -372,15 +368,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (!selectionMode) {
-            if (!AppPreferences.toolbarShowSort) menu.findItem(R.id.action_sort)?.isVisible = false
-            if (!AppPreferences.toolbarShowNew) {
-                menu.findItem(R.id.action_new_folder)?.isVisible = false
-                menu.findItem(R.id.action_new_file)?.isVisible = false
-            }
-            if (!AppPreferences.toolbarShowPaste) menu.findItem(R.id.action_paste)?.isVisible = false
-            if (!AppPreferences.toolbarShowSelection) {
-                menu.findItem(R.id.action_selection_mode)?.isVisible = false
-            }
             menu.findItem(R.id.action_paste)?.isEnabled = !ClipboardHolder.isEmpty()
             val searchItem = menu.findItem(R.id.action_search)
             searchMenuItem = searchItem
@@ -415,7 +402,7 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         } else {
-            updateSelectionSubtitle()
+            supportActionBar?.title = "${selectedPaths.size}件"
         }
         return true
     }
@@ -449,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_new_file -> { showCreateDialog(isDirectory = false); true }
             R.id.action_paste -> { pasteClipboard(); true }
             R.id.action_selection_mode -> { setSelectionMode(true); true }
-            R.id.action_select_all -> { selectAll(); true }
+            R.id.action_delete_selected -> { confirmDeleteSelected(); true }
             R.id.action_selection_more -> { showSelectionMoreMenu(); true }
             android.R.id.home -> {
                 when {
@@ -464,91 +451,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun applyViewMode() {
-        binding.fileListView.layoutManager = if (AppPreferences.viewMode == ViewMode.GRID) {
-            val widthDp = resources.configuration.screenWidthDp.coerceAtLeast(320)
-            val span = (widthDp / 112).coerceIn(3, 6)
-            GridLayoutManager(this, span).apply {
-                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                    override fun getSpanSize(position: Int): Int =
-                        if (adapter.getItemViewType(position) == 0) span else 1
-                }
-            }
-        } else {
-            LinearLayoutManager(this)
-        }
-    }
-
-    private fun setupPathBar() {
-        binding.pathRefreshButton.setOnClickListener {
-            loadDirectory(currentPath, clearSelection = false)
-        }
-        binding.breadcrumbScroll.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
-                as android.content.ClipboardManager
-            clipboard.setPrimaryClip(
-                android.content.ClipData.newPlainText("path", currentPath)
-            )
-            Toast.makeText(this, "パスをコピーしました", Toast.LENGTH_SHORT).show()
-        }
-        binding.breadcrumbScroll.setOnLongClickListener {
-            if (!isPickMode && !isCreateDocumentMode) showGoToPathDialog()
-            true
-        }
-    }
-
-    private fun setupBottomBars() {
-        binding.bottomMenu.setOnClickListener { binding.toolbar.showOverflowMenu() }
-        binding.bottomPaste.setOnClickListener { pasteClipboard() }
-        binding.bottomNew.setOnClickListener { showCreateChoiceMenu(it) }
-        binding.bottomSort.setOnClickListener { showViewSortPanel() }
-        binding.bottomSelect.setOnClickListener { setSelectionMode(true) }
-        binding.bottomCopy.setOnClickListener {
-            copySelectedToClipboard(ClipboardHolder.Mode.COPY)
-        }
-        binding.bottomCut.setOnClickListener {
-            copySelectedToClipboard(ClipboardHolder.Mode.CUT)
-        }
-        binding.bottomCompress.setOnClickListener { compressSelected() }
-        binding.bottomDelete.setOnClickListener { confirmDeleteSelected() }
-        binding.bottomMore.setOnClickListener { showSelectionMoreMenu() }
-        updateBottomBars()
-    }
-
-    private fun updateBottomBars() {
-        val show = AppPreferences.bottomActionBar && !isPickMode && !isCreateDocumentMode
-        binding.bottomBarNormal.visibility =
-            if (show && !selectionMode) android.view.View.VISIBLE else android.view.View.GONE
-        binding.bottomBarSelection.visibility =
-            if (show && selectionMode) android.view.View.VISIBLE else android.view.View.GONE
-        // 下部バーがある通常時はFABを重ねない(新規はバーから)
-        if (!isPickMode && !isCreateDocumentMode) {
-            binding.fabCreate.visibility =
-                if (show) android.view.View.GONE else android.view.View.VISIBLE
-        }
-        binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
-        applyBottomBarOrder()
-    }
-
-    private fun applyBottomBarOrder() {
-        val order = when (AppPreferences.bottomBarOrder) {
-            com.privfm.explorer.util.BottomBarOrder.STANDARD -> listOf(
-                binding.bottomPaste, binding.bottomNew, binding.bottomSelect,
-                binding.bottomSort, binding.bottomMenu
-            )
-            com.privfm.explorer.util.BottomBarOrder.CREATE_FIRST -> listOf(
-                binding.bottomNew, binding.bottomPaste, binding.bottomSelect,
-                binding.bottomSort, binding.bottomMenu
-            )
-            com.privfm.explorer.util.BottomBarOrder.SELECT_FIRST -> listOf(
-                binding.bottomSelect, binding.bottomSort, binding.bottomNew,
-                binding.bottomPaste, binding.bottomMenu
-            )
-        }
-        order.forEach { binding.bottomBarNormal.removeView(it) }
-        order.forEach { binding.bottomBarNormal.addView(it) }
-    }
-
     private fun refreshStatusBar() {
         // 初期表示はキャッシュ判定で即出し、正確な判定はバックグラウンドで行う
         // (Root判定のsu実行やADB再接続でUIスレッドを塞がない)
@@ -561,22 +463,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatusText(engineLabel: String) {
         val scope = if (runAsPackage != null) " / run-as: $runAsPackage" else ""
-        val sortLabel = "${sortMode.label}${if (sortAscending) "↑" else "↓"}"
+        val sortLabel = "並び: ${sortMode.label}${if (sortAscending) "↑" else "↓"}"
         val hiddenLabel = if (AppPreferences.showHiddenFiles) " / 隠し表示" else ""
         val searchLabel = if (searchQuery.isNotBlank()) {
             " / 検索「$searchQuery」${visibleEntries.size}件"
         } else {
             ""
         }
-        val text = "$engineLabel$scope · $sortLabel · ${visibleEntries.size}件" +
-            "$hiddenLabel$searchLabel"
-        // メタ情報はツールバー副題ではなくパス行右端に置く(ヘッダーを薄く保つ)
-        binding.statusBar.text = when {
-            isPickMode -> "ファイルを選択"
-            isCreateDocumentMode -> "保存先を選択"
-            else -> text
-        }
-        binding.bottomPaste.isEnabled = !ClipboardHolder.isEmpty()
+        val text = "モード: $engineLabel$scope / $sortLabel$hiddenLabel$searchLabel"
+        binding.statusBar.text = text
         // ドロワーヘッダーも同じ状態を表示する(特権状態の誤認防止)
         binding.navigationView.getHeaderView(0)
             ?.findViewById<android.widget.TextView>(R.id.navHeaderMode)?.text = text
@@ -614,37 +509,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-
-    /** 選択中はタイトル1行に件数と合計サイズ(フォルダは除く)を出す。 */
-    private fun updateSelectionSubtitle() {
-        if (!selectionMode) return
-        val selected = currentEntries.filter { selectedPaths.contains(it.path) }
-        val total = selected.filter { !it.isDirectory }.sumOf { it.sizeBytes }
-        val sizeText = android.text.format.Formatter.formatShortFileSize(this, total)
-        supportActionBar?.title = "${selected.size}件 · $sizeText"
-        supportActionBar?.subtitle = null
-    }
-
     private fun updateTitle() {
         if (selectionMode) {
-            updateSelectionSubtitle()
+            supportActionBar?.title = "${selectedPaths.size}件"
             return
         }
-        supportActionBar?.subtitle = null
-        // 固定のアプリ名や現在フォルダ名ではなく、起点切替であることが分かる表示にする。
-        // 現在地の詳細は直下の横スクロールパンくずが担う。
-        val origin = when {
-            runAsPackage != null -> rootLabel
-            currentPath == "/storage/emulated/0/Download" ||
-                currentPath.startsWith("/storage/emulated/0/Download/") -> "Download"
-            currentPath == "/storage/emulated/0/Documents" ||
-                currentPath.startsWith("/storage/emulated/0/Documents/") -> "Documents"
-            currentPath == "/storage/emulated/0" ||
-                currentPath.startsWith("/storage/emulated/0/") -> "内部ストレージ"
-            currentPath == "/" -> "デバイスのルート"
-            else -> rootLabel
+        val folderName = currentPath.trimEnd('/').substringAfterLast('/')
+        supportActionBar?.title = when {
+            currentPath == "/" -> rootLabel
+            folderName.isNotEmpty() -> folderName
+            else -> intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         }
-        supportActionBar?.title = "$origin ▾"
     }
 
     private fun applyFilterAndSort() {
@@ -736,11 +611,7 @@ class MainActivity : AppCompatActivity() {
             if (isCurrent) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
         )
         segBinding.segmentLabel.setTextColor(
-            UiTheme.themeColor(
-                this,
-                if (isCurrent) com.google.android.material.R.attr.colorOnSurface
-                else com.google.android.material.R.attr.colorOnSurfaceVariant
-            )
+            getColor(if (isCurrent) R.color.text_primary else R.color.text_secondary)
         )
         segBinding.segmentSeparator.visibility =
             if (isCurrent) android.view.View.GONE else android.view.View.VISIBLE
@@ -790,23 +661,6 @@ class MainActivity : AppCompatActivity() {
             }
             group.setOnCheckedChangeListener { _, checkedId -> onPick(checkedId - 1) }
             layout.addView(group)
-        }
-        layout.addView(heading("表示形式"))
-        choiceRow(listOf("詳細", "コンパクト", "グリッド"), {
-            when {
-                AppPreferences.viewMode == ViewMode.GRID -> 2
-                AppPreferences.listDensity == ListDensity.COMPACT -> 1
-                else -> 0
-            }
-        }) { picked ->
-            when (picked) {
-                0 -> { AppPreferences.viewMode = ViewMode.LIST
-                       AppPreferences.listDensity = ListDensity.COMFORTABLE }
-                1 -> { AppPreferences.viewMode = ViewMode.LIST
-                       AppPreferences.listDensity = ListDensity.COMPACT }
-                else -> AppPreferences.viewMode = ViewMode.GRID
-            }
-            applyViewMode(); adapter.notifyDataSetChanged()
         }
         layout.addView(
             com.google.android.material.materialswitch.MaterialSwitch(this).apply {
@@ -1211,7 +1065,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-
     /**
      * 操作メニューを表示する共通ヘルパー。[AppPreferences.useBottomSheetMenus]の設定に応じて、
      * 画面中央のダイアログ / 下からせり出すボトムシートのどちらかを出し分ける。
@@ -1347,8 +1200,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_menu)
         }
-        if (enabled) updateSelectionSubtitle() else updateTitle()
-        updateBottomBars()
+        if (enabled) supportActionBar?.title = "${selectedPaths.size}件" else updateTitle()
     }
 
     private fun toggleSelection(entry: FileEntry) {
@@ -1359,7 +1211,7 @@ class MainActivity : AppCompatActivity() {
             // 選択数が0になったら、選択モード表示だけが空虚に残らないよう自動で解除する
             setSelectionMode(false)
         } else {
-            updateSelectionSubtitle()
+            supportActionBar?.title = "${selectedPaths.size}件"
             adapter.notifyItemChangedForPath(entry.path)
         }
     }
@@ -2821,8 +2673,7 @@ class MainActivity : AppCompatActivity() {
         if (!ClipboardHolder.isEmpty()) {
             ClipboardHolder.clear()
             invalidateOptionsMenu()
-            updateBottomBars()
-            Toast.makeText(this, "クリップボードを破棄しました", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "クリップボードを破棄しました", Toast.LENGTH_SHORT).show()
             return
         }
         if (parentDirectoryPath() == null) {

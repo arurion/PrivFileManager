@@ -4,21 +4,21 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="?attr/colorSurface">
+    android:background="@drawable/bg_environment">
 
     <LinearLayout
         android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="?attr/colorSurfaceContainer">
+        android:background="@drawable/bg_chrome_glass">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/settingsToolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@android:color/transparent"
-            android:titleTextColor="?attr/colorOnSurface"
+            android:titleTextColor="@color/text_on_chrome"
             app:title="@string/menu_settings" />
 
     </LinearLayout>
@@ -27,7 +27,7 @@
     android:tag="glass_content"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="@drawable/bg_content">
 
 <LinearLayout
     android:layout_width="match_parent"
@@ -41,7 +41,7 @@
         android:text="使用するシェルエンジン"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:layout_marginBottom="12dp" />
 
     <RadioGroup
@@ -53,8 +53,8 @@
             android:id="@+id/modeAuto"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="?attr/colorOnSurface"
-            android:buttonTint="?attr/colorPrimary"
+            android:textColor="@color/text_primary"
+            android:buttonTint="@color/chrome_tint"
             android:text="自動 (Shizuku &gt; Root &gt; ADB &gt; 通常)"
             android:checked="true" />
 
@@ -62,32 +62,32 @@
             android:id="@+id/modeShizuku"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="?attr/colorOnSurface"
-            android:buttonTint="?attr/colorPrimary"
+            android:textColor="@color/text_primary"
+            android:buttonTint="@color/chrome_tint"
             android:text="Shizukuを強制使用" />
 
         <RadioButton
             android:id="@+id/modeRoot"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="?attr/colorOnSurface"
-            android:buttonTint="?attr/colorPrimary"
+            android:textColor="@color/text_primary"
+            android:buttonTint="@color/chrome_tint"
             android:text="Rootを強制使用" />
 
         <RadioButton
             android:id="@+id/modeAdb"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="?attr/colorOnSurface"
-            android:buttonTint="?attr/colorPrimary"
+            android:textColor="@color/text_primary"
+            android:buttonTint="@color/chrome_tint"
             android:text="ADB(ワイヤレスデバッグ)を強制使用" />
 
         <RadioButton
             android:id="@+id/modeNormal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="?attr/colorOnSurface"
-            android:buttonTint="?attr/colorPrimary"
+            android:textColor="@color/text_primary"
+            android:buttonTint="@color/chrome_tint"
             android:text="通常権限のみ" />
 
     </RadioGroup>
@@ -98,7 +98,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:textSize="12sp"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textColor="@color/text_secondary" />
 
     <LinearLayout
         android:id="@+id/adbSettingsGroup"
@@ -113,7 +113,7 @@
             android:layout_height="wrap_content"
             android:text="Shizukuアプリ不要でADB(shell)権限を使う機能です。端末の「開発者向けオプション &gt; ワイヤレスデバッグ」を有効にし、以下の手順で設定してください。"
             android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/text_secondary"
             android:layout_marginBottom="12dp" />
 
         <TextView
@@ -121,7 +121,7 @@
             android:layout_height="wrap_content"
             android:text="① ペア設定(初回のみ)"
             android:textStyle="bold"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="@color/text_primary"
             android:layout_marginBottom="4dp" />
 
         <TextView
@@ -129,7 +129,7 @@
             android:layout_height="wrap_content"
             android:text="ワイヤレスデバッグ画面の「ペア設定コードによるデバイスのペア設定」を開き、表示されたIP・ポート・6桁のコードをここに入力してください。"
             android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/text_secondary"
             android:layout_marginBottom="6dp" />
 
         <EditText
@@ -138,7 +138,7 @@
             android:layout_height="wrap_content"
             android:hint="ペア設定用IPアドレス (例: 192.168.1.10)"
             android:inputType="text"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="@color/text_primary" />
 
         <EditText
             android:id="@+id/adbPairPortInput"
@@ -147,7 +147,7 @@
             android:layout_marginTop="4dp"
             android:hint="ペア設定用ポート番号"
             android:inputType="number"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="@color/text_primary" />
 
         <EditText
             android:id="@+id/adbPairCodeInput"
@@ -156,7 +156,7 @@
             android:layout_marginTop="4dp"
             android:hint="6桁のペア設定コード"
             android:inputType="number"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="@color/text_primary" />
 
         <Button
             android:id="@+id/adbPairButton"
@@ -177,7 +177,7 @@
             android:layout_height="wrap_content"
             android:text="② 接続"
             android:textStyle="bold"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="@color/text_primary"
             android:layout_marginBottom="4dp" />
 
         <TextView
@@ -185,7 +185,7 @@
             android:layout_height="wrap_content"
             android:text="ペア設定完了後、ワイヤレスデバッグ画面の上部に表示されているIPアドレスとポート(ペア設定用とは別の番号)を入力してください。"
             android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/text_secondary"
             android:layout_marginBottom="6dp" />
 
         <EditText
@@ -194,7 +194,7 @@
             android:layout_height="wrap_content"
             android:hint="接続用IPアドレス (例: 192.168.1.10)"
             android:inputType="text"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="@color/text_primary" />
 
         <EditText
             android:id="@+id/adbPortInput"
@@ -203,7 +203,7 @@
             android:layout_marginTop="4dp"
             android:hint="接続用ポート番号"
             android:inputType="number"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="@color/text_primary" />
 
         <Button
             android:id="@+id/adbConnectTestButton"
@@ -219,7 +219,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textColor="@color/text_secondary" />
 
     </LinearLayout>
 
@@ -232,24 +232,18 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="外観・表示・操作"
+        android:text="表示・操作"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:layout_marginBottom="4dp" />
-
-    <LinearLayout
-        android:id="@+id/appearanceContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
 
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/switchShowHidden"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:text="隠しファイル(ドットファイル)を表示する" />
 
     <com.google.android.material.materialswitch.MaterialSwitch
@@ -257,19 +251,47 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:text="削除前に確認ダイアログを表示する" />
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchGlassEffect"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_primary"
+        android:text="ガラス効果(半透明の枠と本体)を使う" />
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchDynamicColor"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_primary"
+        android:text="Material You(Dynamic Color)を使う" />
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary"
+        android:text="Dynamic Colorはボタンやダイアログ等の部品色だけが壁紙色になります。変更はアプリ再起動後に反映されます。" />
 
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/switchBottomSheetMenus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:text="操作メニューを下からのシート形式で表示する" />
+
+    <!-- システムバー調光の手動上書き(5.8.0機能)。行はコードから組み立てる -->
+    <LinearLayout
+        android:id="@+id/appearanceContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
 
     <View
         android:layout_width="match_parent"
@@ -283,7 +305,7 @@
         android:text="ブックマーク"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/text_primary"
         android:layout_marginBottom="4dp" />
 
     <TextView
@@ -291,7 +313,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textSize="12sp"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textColor="@color/text_secondary" />
 
     <Button
         android:id="@+id/clearBookmarksButton"
