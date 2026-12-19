@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 高度ガラスの本体: 青い枠と対になる静かな半透明(SKILL 4-3)。
+     光沢や反射は載せない -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/advanced_content_surface" />
+</shape>

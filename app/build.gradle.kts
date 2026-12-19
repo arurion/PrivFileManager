@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("app.cash.paparazzi")
 }
 
 // GitHub Actions側でSecretsを環境変数として渡す想定。
@@ -24,8 +25,8 @@ android {
         applicationId = "com.privfm.explorer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "5.4.1"
+        versionCode = 40
+        versionName = "5.5.18"
     }
 
     signingConfigs {
@@ -74,7 +75,6 @@ dependencies {
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
@@ -83,10 +83,12 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     // アーカイブ対応: いずれも純Java実装でNDK/ネイティブ.soビルド不要
-    //  - Apache Commons Compress (Apache License 2.0): tar / tar.gz / tar.bz2 / 7z(読取)
+    //  - Apache Commons Compress (Apache License 2.0): tar / tar.gz / tar.bz2 / 7z(作成・展開・暗号化)
     //  - junrar (UnRARライセンス): RAR書庫の「読み取り専用」展開のみ。
     //    RAR互換の圧縮アーカイバを作る用途への使用は禁止(ライセンス条項どおり、本アプリも展開専用として扱う)
     implementation("org.apache.commons:commons-compress:1.26.2")
+    // ZIP暗号化(AES-256/ZipCrypto)の作成・展開。zip4j (Apache License 2.0, 約210KB)
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("com.github.junrar:junrar:7.5.5")
     // commons-compressのXZ(.tar.xz)対応に必要
     implementation("org.tukaani:xz:1.9")
@@ -97,4 +99,9 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+// Paparazzi(LayoutLib)描画はテストJVMの既定512mでは不足するため増やす
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
 }

@@ -4,13 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_environment">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/binaryToolbar"
+        android:tag="glass_chrome"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@color/content_surface"
+        android:background="@drawable/bg_chrome_glass"
         android:titleTextColor="@color/text_on_chrome" />
 
     <TextView
@@ -34,21 +35,23 @@
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="◀ 前へ" />
+            android:text="前へ" />
 
         <Button
             android:id="@+id/btnNextChunk"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="次へ ▶" />
+            android:text="次へ" />
 
     </LinearLayout>
 
     <ScrollView
+        android:tag="glass_content"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="@drawable/bg_content">
 
         <HorizontalScrollView
             android:layout_width="match_parent"

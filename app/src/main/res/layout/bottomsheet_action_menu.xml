@@ -3,7 +3,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingBottom="8dp">
+    android:paddingBottom="8dp"
+    android:background="@drawable/bg_bottom_sheet">
 
     <!-- つまみ(グラビティハンドル)。指で下から引き出したという操作の手触りを
          身体的直感に合わせて示すための、ごく控えめな装飾 -->
@@ -13,7 +14,7 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="10dp"
         android:layout_marginBottom="6dp"
-        android:background="@color/surface_variant" />
+        android:background="@drawable/bg_sheet_handle" />
 
     <TextView
         android:id="@+id/actionSheetTitle"

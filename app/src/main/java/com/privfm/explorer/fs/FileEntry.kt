@@ -18,5 +18,14 @@ data class FileEntry(
      * 完全な信頼性は保証できないため、解釈できなかった場合は0とし、その場合は
      * 単に一覧の端に寄る形で緩やかに劣化させる(クラッシュはしない)。
      */
-    val lastModifiedMillis: Long = 0L
-)
+    val lastModifiedMillis: Long = 0L,
+    /** シンボリックリンクの場合のリンク先(`ls -la`の `->` の右側)。通常はnull */
+    val linkTarget: String? = null
+) {
+    /** デバイス・FIFO・ソケット等の特殊ファイルか(通常ファイル/ディレクトリ/リンク以外) */
+    val isSpecialFile: Boolean
+        get() {
+            val type = permissions.firstOrNull()
+            return !isDirectory && !isSymlink && type != null && type != '-'
+        }
+}

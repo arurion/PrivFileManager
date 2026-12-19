@@ -4,7 +4,12 @@ package com.privfm.explorer.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.privfm.explorer.util.GlassTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.privfm.explorer.databinding.ActivityAppDataBinding
 import com.privfm.explorer.fs.DebuggableAppHelper
 
@@ -24,18 +29,32 @@ class AppDataBrowserActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityAppDataBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        GlassTheme.apply(this)
         setSupportActionBar(binding.appDataToolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.appListView.layoutManager = LinearLayoutManager(this)
 
-        val apps = DebuggableAppHelper.listDebuggableApps(this)
-        binding.appListView.adapter = AppAdapter(apps, packageManager) { app ->
+        val adapter = AppAdapter(emptyList(), packageManager) { app ->
             val intent = Intent(this, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_ROOT_PATH, app.dataDir)
                 putExtra(MainActivity.EXTRA_RUN_AS_PACKAGE, app.packageName)
                 putExtra(MainActivity.EXTRA_TITLE, app.label)
             }
             startActivity(intent)
+        }
+        binding.appListView.adapter = adapter
+        binding.appEmptyView.visibility = android.view.View.VISIBLE
+        binding.appEmptyView.text = "読み込み中…"
+        // アプリ列挙はメインスレッドで行わない
+        lifecycleScope.launch(Dispatchers.IO) {
+            val apps = DebuggableAppHelper.listDebuggableApps(this@AppDataBrowserActivity)
+            withContext(Dispatchers.Main) {
+                adapter.submitList(apps)
+                binding.appEmptyView.visibility =
+                    if (apps.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+                binding.appEmptyView.text =
+                    "debuggable=true のアプリが見つかりませんでした"
+            }
         }
     }
 
