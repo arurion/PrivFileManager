@@ -4,6 +4,7 @@ package com.privfm.explorer.util
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import com.privfm.explorer.R
 
 /**
@@ -55,7 +56,27 @@ object GlassTheme {
         }
     }
 
-    fun applyToView(view: View, mode: GlassMode) {
+    fun applyToView(view: View, mode: GlassMode) = applyToView(view, mode, inChrome = false)
+
+    private fun applyToView(view: View, mode: GlassMode, inChrome: Boolean) {
+        val chrome = inChrome || view.tag == "glass_chrome"
+        // キャプション文字のグロー(Aeroのタイトル文字): 高度ガラスの
+        // 枠の上に直接置く短い文字だけに、柔らかい白い光彩を敷く。
+        // ダークでは暗色の影へ反転して輪郭の滲みを防ぐ
+        if (chrome && view is TextView) {
+            if (mode == GlassMode.ADVANCED) {
+                val night = (view.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                val density = view.resources.displayMetrics.density
+                view.setShadowLayer(
+                    10f * density, 0f, 0f,
+                    if (night) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
+                )
+            } else {
+                view.setShadowLayer(0f, 0f, 0f, 0)
+            }
+        }
         when (view.tag as? String) {
             "glass_chrome" -> when {
                 mode == GlassMode.NONE ->
@@ -76,7 +97,7 @@ object GlassTheme {
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                applyToView(view.getChildAt(i), mode)
+                applyToView(view.getChildAt(i), mode, chrome)
             }
         }
     }

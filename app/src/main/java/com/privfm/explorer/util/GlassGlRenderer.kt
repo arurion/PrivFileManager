@@ -173,6 +173,8 @@ object GlassGlRenderer {
 
             float lum = dot(tint.rgb, vec3(0.299, 0.587, 0.114));
             vec3 col = clamp(lum + (tint.rgb - lum) * 1.45, 0.0, 1.0);
+            col = mix(col, vec3(1.0), (1.0 - uv.y) * mix(0.20, 0.10, dark));
+            col = mix(col, col * vec3(0.72, 0.86, 1.08), uv.y * 0.55);
             col *= mix(1.16, 0.80, uv.y);
             col *= mix(1.03, 1.0, dark);
 
@@ -183,9 +185,12 @@ object GlassGlRenderer {
             float warp = sin(uv.y * 9.0 + uv.x * 3.0) * 0.012
                        + sin(uv.x * 14.0) * 0.006;
             float bandPos = uv.x * 0.72 + uv.y * 0.28 + warp;
-            float band = exp(-90.0 * pow(bandPos - 0.34, 2.0));
-            col += band * mix(0.15, 0.08, dark);
-            float band2 = exp(-160.0 * pow(bandPos - 0.78, 2.0));
+            // Aero風の斜め反射帯ペア: 広い帯+寄り添う細い筋
+            float band = exp(-42.0 * pow(bandPos - 0.34, 2.0));
+            col += band * mix(0.17, 0.09, dark);
+            float stripe = exp(-420.0 * pow(bandPos - 0.455, 2.0));
+            col += stripe * mix(0.20, 0.11, dark);
+            float band2 = exp(-90.0 * pow(bandPos - 0.80, 2.0));
             col += band2 * mix(0.08, 0.045, dark);
 
             // コースティクス風の淡い光の溜まり
@@ -202,7 +207,16 @@ object GlassGlRenderer {
             float grain = hash(floor(coord)) - 0.5;
             col += grain * 0.04;
 
+            // 内側の影と面取り
+            float innerBottom = smoothstep(18.0, 0.0, size.y - coord.y);
+            float innerRight = smoothstep(14.0, 0.0, size.x - coord.x);
+            col *= 1.0 - innerBottom * mix(0.20, 0.26, dark);
+            col *= 1.0 - innerRight * mix(0.12, 0.16, dark);
+            float innerLeft = smoothstep(10.0, 0.0, coord.x);
+            col += innerLeft * mix(0.06, 0.03, dark);
+
             float a = tint.a * mask;
+            a = max(a, (band * 0.30 + stripe * 0.38) * mask);
             float topEdge = 1.0 - smoothstep(0.0, 2.0, coord.y);
             col = mix(col, vec3(1.0), topEdge * mix(0.38, 0.20, dark));
             a = max(a, topEdge * 0.55 * mask);
