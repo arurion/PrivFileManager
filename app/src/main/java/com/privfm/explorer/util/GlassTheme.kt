@@ -5,9 +5,18 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.drawable.Drawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import android.widget.TextView
 import com.privfm.explorer.R
 
@@ -156,8 +165,9 @@ object GlassTheme {
      *
      * SKILLの規定は「グローは文字の輪郭の外側に広がる」ことで、
      * 例は2層のtext-shadow(0 0 10px rgb(255 255 255/.90),
-     * 0 1px 2px rgb(255 255 255/.65))。AndroidのsetShadowLayerは
-     * 1層しか持てないため、半径を抑えた1層で近似する。
+     * 0 1px 2px rgb(255 255 255/.65))。Gem.txtのHTMLも
+     * --halo: 0 0 10px rgb(255 255 255 / 0.92),
+     * 0 1px 2px rgb(255 255 255 / 0.68) と濃い。
      *
      * 5.5.20までは半径8dp(300%で24dp)+alpha約85%で、隣の文字同士の
      * 影が融合し、さらにTextViewの境界でクリップされて要素の矩形に
@@ -173,19 +183,17 @@ object GlassTheme {
      * 白文字では輪郭が膨らみやすいため、明色文字側のalphaは
      * 暗色文字側より一段抑える。
      *
-     * 5.5.22では半径5dp・alpha.92としたが、広く薄い光が
-     * モヤモヤして文字際の不透明度が足りないと評価された。
-     * CSSの2層は、10px/.92の広い層に2px/.68の濃い芯が重なり、
-     * 文字際ではほぼ不透明になる。1層近似では半径を絞る代わり
-     * alphaを上限まで上げ、芯の濃さを確保する(5.5.23)。
-     * 半径を絞る分、帯化も遠ざかる。
-     *
-     * 5.5.23はライト/ダーク共通の半径3.2dp・alphaほぼ上限で、
-     * 「ダークはモヤモヤしすぎ、ライトは薄すぎ」と評価された。
-     * 白文字+白グロー(ダーク)は同じ色同士で輪郭が膨らんで
-     * 滲むため半径とalphaを絞り、濃色文字+白グロー(ライト)は
-     * 淡い面に溶けるためalpha上限のまま半径を広げて白い芯の
-     * 面積を確保する。文字色で別々のパラメータを持つ(5.5.24)。
+     * 明色文字(ダーク)はsetShadowLayer 1層で足りるが、暗色文字
+     * (ライト)は淡い青い面に白い影が溶けて、半径5.2dp・alpha上限
+     * でも実機でほぼ見えなかった(5.5.24「ライトのグローが
+     * 足りなさすぎます」)。影は字形をぼかしたもので、半径を
+     * 広げるほど細い画線のエネルギーが拡散してピークalphaが
+     * 下がるため、1層では「広くて濃い」が作れない。CSSの2層が
+     * 効くのは重ね描きで文字際の不透明度を積み上げるからで、
+     * ライト側も同じく、字形をぼかした白を複数回重ねた
+     * ビットマップをオーバーレイに敷く(5.5.25)。字形の内側は
+     * DST_OUTで抜くので、文字そのものは白くならない。
+     * 背景・リップル・選択状態には触れない。
      *
      * 線引きは、見出しだけでなくガラス上の短い文字全般(ドロワーの
      * 操作ラベル・セクション見出し・メタ表示、パネルのラジオ/
@@ -198,21 +206,175 @@ object GlassTheme {
         for (view in views) {
             if (haloScale <= 0f) {
                 view.setShadowLayer(0f, 0f, 0f, 0)
+                removeHaloOverlay(view)
                 view.invalidate()
                 continue
             }
             val density = view.resources.displayMetrics.density
             val lightText = isLightTextColor(view.currentTextColor)
-            view.setShadowLayer(
-                captionGlowRadiusDp(lightText, haloScale) * density, 0f,
-                // SKILL例の第2層(0 1px 2px)に寄せ、僅かに下へずらす。
-                // 明色文字(ダーク)は下への滲みがモヤつきになるため0
-                if (lightText) 0f else 0.5f * density,
-                captionGlowArgb(lightText, haloScale)
-            )
+            if (lightText) {
+                // ダークは現状維持。白文字+白グローは輪郭が膨らむため
+                // 半径とalphaを絞った1層の影で足りる
+                removeHaloOverlay(view)
+                view.setShadowLayer(
+                    captionGlowRadiusDp(lightText, haloScale) * density, 0f, 0f,
+                    captionGlowArgb(lightText, haloScale)
+                )
+            } else {
+                // ライトは重ね描きハロー。影は使わない(二重に滲ませない)
+                view.setShadowLayer(0f, 0f, 0f, 0)
+                installHaloOverlay(view, haloScale)
+            }
             unclipGlowAncestors(view)
             view.invalidate()
         }
+    }
+
+    /** ライト側ハローのオーバーレイ。Viewごとに1つだけ持つ */
+    private val haloOverlays = WeakHashMap<TextView, HaloDrawable>()
+
+    private fun installHaloOverlay(view: TextView, haloScale: Float) {
+        val density = view.resources.displayMetrics.density
+        val radiusPx = captionGlowRadiusDp(false, haloScale) * density
+        val passes = captionGlowPasses(haloScale)
+        val existing = haloOverlays[view]
+        if (existing != null) {
+            existing.update(radiusPx, passes)
+            return
+        }
+        val drawable = HaloDrawable(view, radiusPx, passes)
+        // boundsが空だとオーバーレイ描画がクリップされて見えない
+        drawable.setBounds(0, 0, view.width, view.height)
+        haloOverlays[view] = drawable
+        view.overlay.add(drawable)
+    }
+
+    private fun removeHaloOverlay(view: TextView) {
+        haloOverlays.remove(view)?.let { view.overlay.remove(it) }
+    }
+
+    /**
+     * 字形をぼかした白を重ね描きしたハロー(ライト側専用、5.5.25)。
+     *
+     * ビットマップは描画時に、文字・サイズ・文字色・パラメータが
+     * 前回と違うときだけ作り直す。タイトルやパス表示のように
+     * 文字が差し替わるViewでも、古い字形の光が残らない。
+     * 字形の内側はDST_OUTで抜き、光は輪郭の外側だけに残す。
+     */
+    private class HaloDrawable(
+        view: TextView,
+        private var radiusPx: Float,
+        private var passes: Int
+    ) : Drawable() {
+        private val viewRef = WeakReference(view)
+        private var bitmap: Bitmap? = null
+        private var margin = 0
+        private var cacheKey: Int = 0
+        private var hasCache = false
+
+        fun update(radiusPx: Float, passes: Int) {
+            if (this.radiusPx == radiusPx && this.passes == passes) return
+            this.radiusPx = radiusPx
+            this.passes = passes
+            hasCache = false
+        }
+
+        override fun draw(canvas: Canvas) {
+            val view = viewRef.get() ?: return
+            val layout = view.layout ?: return
+            if (view.width <= 0 || view.height <= 0 || radiusPx <= 0f) return
+            if (bounds.width() != view.width || bounds.height() != view.height) {
+                setBounds(0, 0, view.width, view.height)
+            }
+            val key = cacheKeyOf(view)
+            if (!hasCache || key != cacheKey) {
+                bitmap?.recycle()
+                bitmap = render(view, layout)
+                cacheKey = key
+                hasCache = true
+            }
+            bitmap?.let { canvas.drawBitmap(it, -margin.toFloat(), -margin.toFloat(), null) }
+        }
+
+        private fun cacheKeyOf(view: TextView): Int {
+            var key = view.text?.toString().hashCode()
+            key = 31 * key + view.width
+            key = 31 * key + view.height
+            key = 31 * key + view.currentTextColor
+            key = 31 * key + view.totalPaddingLeft
+            key = 31 * key + view.totalPaddingTop
+            key = 31 * key + radiusPx.toBits()
+            key = 31 * key + passes
+            return key
+        }
+
+        private fun render(view: TextView, layout: android.text.Layout): Bitmap? {
+            margin = (radiusPx * 2.5f).toInt() + 2
+            val width = view.width + margin * 2
+            val height = view.height + margin * 2
+            if (width <= 0 || height <= 0) return null
+            val bitmap = try {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            } catch (e: Exception) {
+                return null
+            }
+            val canvas = Canvas(bitmap)
+            // TextViewの描画位置に合わせる(複合ドロワブルの分も含む)
+            var dy = view.totalPaddingTop
+            val vspace = view.height - view.totalPaddingTop - view.totalPaddingBottom
+            if (layout.height < vspace) {
+                when (view.gravity and Gravity.VERTICAL_GRAVITY_MASK) {
+                    Gravity.BOTTOM -> dy += vspace - layout.height
+                    Gravity.CENTER_VERTICAL -> dy += (vspace - layout.height) / 2
+                }
+            }
+            canvas.translate(
+                (margin + view.totalPaddingLeft).toFloat(),
+                (margin + dy).toFloat()
+            )
+            // 無効項目など文字色のalphaが低いときはハローも薄くする
+            val textAlpha = (view.currentTextColor ushr 24) and 0xFF
+            val passAlpha = (HALO_PASS_ALPHA * textAlpha / 255f).toInt()
+            // Layout.draw(canvas, highlight, paint, offset) の paint は
+            // ハイライト用で、字形は Layout が持つ TextPaint
+            // (= view.paint) で描かれる。別Paintを渡しても字形には
+            // 効かず、暗色文字をそのまま重ねて最後に抜くため
+            // ハローが空になる。描画の間だけ view.paint を差し替えて
+            // 必ず戻す(UIスレッド上の同期描画なので安全)。
+            // ライト側は影を0にしているため影の復元は不要。
+            val paint = view.paint
+            val savedColor = paint.color
+            val savedMask = paint.maskFilter
+            val savedXfer = paint.xfermode
+            val savedStyle = paint.style
+            try {
+                paint.color = 0xFFFFFF
+                paint.alpha = passAlpha
+                paint.style = Paint.Style.FILL
+                paint.clearShadowLayer()
+                paint.maskFilter =
+                    BlurMaskFilter(radiusPx, BlurMaskFilter.Blur.NORMAL)
+                paint.xfermode = null
+                repeat(passes) { layout.draw(canvas) }
+                // 字形の内側を抜く。光は輪郭の外側だけに残る
+                paint.color = 0xFF000000.toInt()
+                paint.alpha = 255
+                paint.maskFilter = null
+                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                layout.draw(canvas)
+            } finally {
+                paint.color = savedColor
+                paint.maskFilter = savedMask
+                paint.xfermode = savedXfer
+                paint.style = savedStyle
+            }
+            return bitmap
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     /**
@@ -241,18 +403,36 @@ object GlassTheme {
     }
 
     /**
-     * ハローの半径(dp)。文字色で別々に持つ(5.5.24)。
+     * ハローの半径(dp)。文字色で別々に持つ。
      * 明色文字(ダーク)は白文字+白グローで輪郭が膨らむため、
-     * 既定100%で1.7dp・上限300%でも3.0dpに絞って滲みを抑える。
-     * 暗色文字(ライト)は淡い面に白い芯が溶けて薄く見えるため、
-     * 既定100%で5.2dp・上限8.5dpまで広げ、不透明な芯の面積で
-     * 読ませる。伸びはどちらも平方根で抑える。
+     * 既定100%で1.7dp・上限300%でも3.0dpに絞って滲みを抑える
+     * (5.5.24のまま)。
+     * 暗色文字(ライト)は重ね描きハローのぼかし半径で、
+     * 既定100%で3.0dp・上限300%で5.2dp。1層の影と違い
+     * 重ね描きで文字際の不透明度を確保するので、半径を
+     * 広げても薄まって消えることはない(5.5.25)。
+     * 伸びはどちらも平方根で抑える。
      */
     internal fun captionGlowRadiusDp(lightText: Boolean, haloScale: Float): Float {
-        val base = if (lightText) 1.7f else 5.2f
-        val cap = if (lightText) 3.0f else 8.5f
+        val base = if (lightText) 1.7f else 3.0f
+        val cap = if (lightText) 3.0f else 5.2f
         return (base * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(cap)
     }
+
+    /**
+     * ライト側ハローの重ね描き回数(5.5.25)。
+     * 既定100%で4回、300%で6回(頭打ち)、25%で2回。
+     * 1回あたりのalphaは[HALO_PASS_ALPHA]で、重ねるほど
+     * 文字際が不透明に近づく。CSSの2層ハローと同じ考え方。
+     */
+    internal fun captionGlowPasses(haloScale: Float): Int {
+        if (haloScale <= 0f) return 0
+        val passes = kotlin.math.round(4f * kotlin.math.sqrt(haloScale)).toInt()
+        return passes.coerceIn(1, 6)
+    }
+
+    /** ライト側ハロー1回分のalpha。Gem.txtの0.92に寄せる */
+    internal const val HALO_PASS_ALPHA = 0xEB
 
     /** 文字色が明色(白系)かどうか。知覚輝度で判定する */
     internal fun isLightTextColor(argb: Int): Boolean {
@@ -265,8 +445,8 @@ object GlassTheme {
     /**
      * ハローの色(ARGB)。文字色によらず白いグローだが、
      * alphaは文字色で別々に持つ(5.5.24)。
-     * 暗色文字(ライト)はCSS 2層の文字際の不透明度を確保する
-     * ため既定100%で1.00のまま、半径の広さで濃く見せる。
+     * 暗色文字(ライト)は重ね描きハロー側で濃さを出すため、
+     * この値は影へ縮退した場合の予備で、既定100%で1.00。
      * 明色文字(ダーク)は白同士で輪郭が膨らんでモヤつくため、
      * 既定100%で.55・上限.80まで下げ、半径の絞りと合わせて
      * 文字の形を保つ(5.5.23の.95+半径3.2dpはモヤモヤしすぎ、
@@ -319,6 +499,7 @@ object GlassTheme {
                 applyCaptionGlow(view)
             } else {
                 view.setShadowLayer(0f, 0f, 0f, 0)
+                removeHaloOverlay(view)
             }
         }
         when (view.tag as? String) {

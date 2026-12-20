@@ -38,8 +38,30 @@ jobs:
 
       # PRを含む通常ビルドでは署名鍵に触れない。
       # 単体テストとlintもここで回し、壊れたままmainへ入らないようにする
-      - name: Test, lint and build debug APK
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Lint
+        run: ./gradlew lintDebug --no-daemon
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      # 失敗時に原因をアノテーションで追えるよう、報告の要点を出す
+      - name: Show test and lint reports on failure
+        if: failure()
+        run: |
+          for f in $(find app/build -path '*test-results*' -name '*.xml' 2>/dev/null); do
+            if grep -q 'failures="[1-9]\|errors="[1-9]' "$f"; then
+              echo "::error title=Test failure::$f $(grep -o '<failure[^>]*' "$f" | head -3 | tr '\n' ' ')"
+            fi
+          done
+          if [ -f app/build/reports/lint-results-debug.txt ]; then
+            grep -B2 -A2 'Error:' app/build/reports/lint-results-debug.txt | head -40 | while IFS= read -r line; do
+              echo "::error title=Lint::$line"
+            done
+          fi
+          ls app/build/outputs/apk/debug/ 2>/dev/null || echo "no apk"
 
       - name: Upload debug APK (artifact)
         uses: actions/upload-artifact@v4

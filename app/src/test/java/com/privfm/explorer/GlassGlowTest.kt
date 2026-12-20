@@ -8,11 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 文字グロー(5.5.24)。文字色によらず白いグローだが、
+ * 文字グロー(5.5.25)。文字色によらず白いグローだが、
  * パラメータは文字色で別々に持つ。明色文字(ダーク)は
- * 白同士で輪郭が膨らまないよう半径とalphaを絞り、
- * 暗色文字(ライト)は淡い面に溶けないようalpha上限の
- * まま半径を広げて白い芯の面積を確保すること。
+ * 白同士で輪郭が膨らまないよう半径とalphaを絞った1層の影。
+ * 暗色文字(ライト)は1層の影では淡い面に溶けて見えないため、
+ * 字形をぼかした白を重ね描きするハローで、半径と重ね回数の
+ * 両方が強さで増えること。
  */
 class GlassGlowTest {
 
@@ -44,15 +45,25 @@ class GlassGlowTest {
         // ダーク(明色文字)は半径を絞ってモヤつきを抑える
         assertEquals(1.7f, GlassTheme.captionGlowRadiusDp(true, 1f), 0.0001f)
         assertTrue(GlassTheme.captionGlowRadiusDp(true, 3f) <= 3.0f)
-        // ライト(暗色文字)は半径を広げて白い芯の面積を確保する
-        assertEquals(5.2f, GlassTheme.captionGlowRadiusDp(false, 1f), 0.0001f)
-        assertEquals(8.5f, GlassTheme.captionGlowRadiusDp(false, 3f), 0.0001f)
+        // ライト(暗色文字)は重ね描きハローのぼかし半径
+        assertEquals(3.0f, GlassTheme.captionGlowRadiusDp(false, 1f), 0.0001f)
+        // 300%は3.0×√3≒5.196で、上限5.2dpの手前
+        assertEquals(5.196f, GlassTheme.captionGlowRadiusDp(false, 3f), 0.001f)
         assertTrue(
             GlassTheme.captionGlowRadiusDp(false, 0.5f) <
                 GlassTheme.captionGlowRadiusDp(false, 1f)
         )
         assertEquals(0f, GlassTheme.captionGlowRadiusDp(true, 0f), 0.0001f)
         assertEquals(0f, GlassTheme.captionGlowRadiusDp(false, 0f), 0.0001f)
+    }
+
+    @Test fun haloPassesGrowWithScale() {
+        assertEquals(0, GlassTheme.captionGlowPasses(0f))
+        assertEquals(2, GlassTheme.captionGlowPasses(0.25f))
+        assertEquals(4, GlassTheme.captionGlowPasses(1f))
+        // 300%でも頭打ちで、帯状に融合するほど重ねない
+        assertEquals(6, GlassTheme.captionGlowPasses(3f))
+        assertTrue(GlassTheme.HALO_PASS_ALPHA >= 0xE0)
     }
 
     @Test fun lightTextDetectionByColor() {
