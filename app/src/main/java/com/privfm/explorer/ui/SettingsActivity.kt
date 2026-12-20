@@ -89,7 +89,9 @@ class SettingsActivity : AppCompatActivity() {
 
         override fun onChanged() {
             GlassTheme.apply(this@SettingsActivity)
-            render()
+            // スライダーを離した直後に先頭へ飛ぶと、文字グローの
+            // プレビュー(5.5.20)も含め今触っていた項目が見えなくなる
+            render(preserveScroll = true)
         }
 
         override fun onBackup() {
@@ -179,10 +181,20 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString(KEY_CATEGORY, category?.name)
     }
 
-    private fun render() {
+    private fun render(preserveScroll: Boolean = false) {
         supportActionBar?.title = category?.label ?: getString(R.string.menu_settings)
+        val scrollY = if (preserveScroll) {
+            (binding.settingsContainer.getChildAt(0) as? android.widget.ScrollView)?.scrollY ?: 0
+        } else {
+            0
+        }
         binding.settingsContainer.removeAllViews()
-        binding.settingsContainer.addView(SettingsUi.build(this, category, actions))
+        val content = SettingsUi.build(this, category, actions)
+        binding.settingsContainer.addView(content)
+        if (scrollY > 0) {
+            val scrollView = content as? android.widget.ScrollView
+            scrollView?.post { scrollView.scrollTo(0, scrollY) }
+        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

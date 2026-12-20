@@ -275,6 +275,10 @@ object SettingsUi {
         value: Int, min: Int, max: Int, step: Int,
         enabled: Boolean = true,
         format: (Int) -> String,
+        // 指定するとスライダーの直上に、ガラス面を模した帯へ短い文字を
+        // 置いたプレビューを出し、ドラッグ中にその場で反映する(5.5.20)。
+        // 文字グローのように設定画面自体では変化が見えない項目向け
+        previewText: String? = null,
         onChange: (Int) -> Unit
     ) {
         val container = LinearLayout(c.context).apply {
@@ -308,6 +312,32 @@ object SettingsUi {
                 setTextColor(c.color(R.color.text_secondary))
             })
         }
+        // プレビュー帯は前面ガラスの等価不透明色に枠の文字色を乗せ、
+        // ドロワーやダイアログで実際に見える組み合わせをそのまま出す。
+        // グローは本番と同じapplyCaptionGlowで付ける
+        val preview = previewText?.let { label ->
+            TextView(c.context).apply {
+                text = label
+                textSize = 16f
+                setTextColor(c.color(R.color.text_on_chrome))
+                setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = c.dp(6).toFloat()
+                    setColor(c.color(R.color.glass_active_opaque))
+                    setStroke(c.dp(1).coerceAtLeast(1), c.color(R.color.chrome_edge))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = c.dp(8)
+                    bottomMargin = c.dp(4)
+                }
+                contentDescription = "文字グローのプレビュー"
+                GlassTheme.applyCaptionGlow(this)
+            }
+        }
+        if (preview != null) container.addView(preview)
         container.addView(Slider(c.context).apply {
             valueFrom = min.toFloat()
             valueTo = max.toFloat()
@@ -321,6 +351,8 @@ object SettingsUi {
                 if (fromUser) {
                     valueView.text = format(newValue.toInt())
                     onChange(newValue.toInt())
+                    // 保存済みの新しい値でプレビューへ即時反映する
+                    if (preview != null) GlassTheme.applyCaptionGlow(preview)
                 }
             }
             addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
@@ -620,7 +652,8 @@ object SettingsUi {
         ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(sheenPercent = it) }
         sliderRow(
             c, parent, "文字グロー", "ガラス上の短い文字のハロー。既定100%",
-            gp.haloPercent, 0, 300, 5, glassEnabled, ::percent
+            gp.haloPercent, 0, 300, 5, glassEnabled, ::percent,
+            previewText = "プレビュー　新規フォルダ　貼り付け"
         ) { AppPreferences.glassParams = AppPreferences.glassParams.copy(haloPercent = it) }
         row(
             c, parent, "ガラスパラメータをリセット",

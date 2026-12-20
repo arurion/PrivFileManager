@@ -167,10 +167,15 @@ object GlassTheme {
      * ダイアログのボタン)に付ける。長文の本文と一覧のデータ行には
      * 付けない。文字色は純黒を使わない深いネイビー(#0F172A)で、
      * ハローと合わせて背後像が透けてもコントラストを確保する。
-     * ダークでは暗色の影へ反転し、滲みを抑える。
+     *
+     * ダークは当初、暗色の影へ反転していたが、暗いガラス面では影が
+     * 溶けて上限300%でも見えなかった(実機評価、5.5.20)。明色文字の
+     * 周りに淡い氷青の光を敷く形へ改める。純白を強く敷くと文字の
+     * 輪郭が膨らんで読めなくなるため、既定100%ではalpha約45%に
+     * 留める控えめな光にし、強さはパラメータで変えられるままにする。
      */
     fun applyCaptionGlow(vararg views: TextView) {
-        // ハローの強さは高度なガラスのパラメータ(5.5.16)。既定100%で従来どおり
+        // ハローの強さは高度なガラスのパラメータ(5.5.16)。既定100%
         val haloScale = AppPreferences.glassParams.haloScale
         for (view in views) {
             if (haloScale <= 0f) {
@@ -181,19 +186,30 @@ object GlassTheme {
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
             val density = view.resources.displayMetrics.density
-            if (night) {
-                val alpha = (0x99 * haloScale).toInt().coerceIn(0, 255)
-                view.setShadowLayer(
-                    6f * density * haloScale, 0f, 0.5f * density,
-                    (alpha shl 24) or 0x050B16
-                )
-            } else {
-                val alpha = (0xD9 * haloScale).toInt().coerceIn(0, 255)
-                view.setShadowLayer(
-                    8f * density * haloScale, 0f, 0.5f * density,
-                    (alpha shl 24) or 0xFFFFFF
-                )
-            }
+            view.setShadowLayer(
+                captionGlowRadiusDp(haloScale) * density, 0f,
+                // ライトは従来どおり僅かに下へ。ダークの光は文字中心に敷く
+                if (night) 0f else 0.5f * density,
+                captionGlowArgb(night, haloScale)
+            )
+        }
+    }
+
+    /** ハローの半径(dp)。ライト/ダーク共通で、既定100%で8dp */
+    internal fun captionGlowRadiusDp(haloScale: Float): Float = 8f * haloScale
+
+    /**
+     * ハローの色(ARGB)。ライトは従来どおり白(alpha約85%)。
+     * ダークは淡い氷青で、既定100%ではalpha約45%、300%でも
+     * 約85%で頭打ちにして盛りすぎない。
+     */
+    internal fun captionGlowArgb(night: Boolean, haloScale: Float): Int {
+        return if (night) {
+            val alpha = (0x73 * haloScale).toInt().coerceIn(0, 0xD9)
+            (alpha shl 24) or 0xCDE9FF
+        } else {
+            val alpha = (0xD9 * haloScale).toInt().coerceIn(0, 255)
+            (alpha shl 24) or 0xFFFFFF
         }
     }
 
