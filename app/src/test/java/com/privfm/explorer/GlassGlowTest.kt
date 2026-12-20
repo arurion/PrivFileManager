@@ -8,10 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 文字グロー(5.5.23)。文字色によらず白いグローで、
- * CSS 2層の文字際の不透明度を1層で確保すること、
- * 半径は文字の輪郭に沿う範囲に抑え、強くしても帯状に
- * 融合しないこと。
+ * 文字グロー(5.5.24)。文字色によらず白いグローだが、
+ * パラメータは文字色で別々に持つ。明色文字(ダーク)は
+ * 白同士で輪郭が膨らまないよう半径とalphaを絞り、
+ * 暗色文字(ライト)は淡い面に溶けないようalpha上限の
+ * まま半径を広げて白い芯の面積を確保すること。
  */
 class GlassGlowTest {
 
@@ -27,23 +28,31 @@ class GlassGlowTest {
     @Test fun lightTextAlsoGetsWhiteGlow() {
         val argb = GlassTheme.captionGlowArgb(lightText = true, haloScale = 1f)
         assertEquals(0xFFFFFF, rgb(argb))
-        assertEquals(0xF2, alpha(argb))
+        // ダークは白同士の膨らみを抑えるためalphaを絞る
+        assertEquals(0x8C, alpha(argb))
     }
 
     @Test fun alphaCapsAtMax() {
         assertEquals(0xFF, alpha(GlassTheme.captionGlowArgb(false, 3f)))
-        assertEquals(0xFA, alpha(GlassTheme.captionGlowArgb(true, 3f)))
+        assertEquals(0xCC, alpha(GlassTheme.captionGlowArgb(true, 3f)))
         // 弱める方向でも効く(25%で約半分の濃さ)
         assertTrue(alpha(GlassTheme.captionGlowArgb(false, 0.25f)) < 0x80)
+        assertTrue(alpha(GlassTheme.captionGlowArgb(true, 0.25f)) < 0x50)
     }
 
-    @Test fun radiusStaysAroundGlyphs() {
-        // 半径を絞って芯を濃くする(CSS 2層の2px/.68の芯に寄せる)
-        assertEquals(3.2f, GlassTheme.captionGlowRadiusDp(1f), 0.0001f)
-        // 上限300%でも5.5dp。広く薄いモヤモヤにしない
-        assertEquals(5.5f, GlassTheme.captionGlowRadiusDp(3f), 0.0001f)
-        assertTrue(GlassTheme.captionGlowRadiusDp(0.5f) < GlassTheme.captionGlowRadiusDp(1f))
-        assertEquals(0f, GlassTheme.captionGlowRadiusDp(0f), 0.0001f)
+    @Test fun radiusDiffersByTextColor() {
+        // ダーク(明色文字)は半径を絞ってモヤつきを抑える
+        assertEquals(1.7f, GlassTheme.captionGlowRadiusDp(true, 1f), 0.0001f)
+        assertTrue(GlassTheme.captionGlowRadiusDp(true, 3f) <= 3.0f)
+        // ライト(暗色文字)は半径を広げて白い芯の面積を確保する
+        assertEquals(5.2f, GlassTheme.captionGlowRadiusDp(false, 1f), 0.0001f)
+        assertEquals(8.5f, GlassTheme.captionGlowRadiusDp(false, 3f), 0.0001f)
+        assertTrue(
+            GlassTheme.captionGlowRadiusDp(false, 0.5f) <
+                GlassTheme.captionGlowRadiusDp(false, 1f)
+        )
+        assertEquals(0f, GlassTheme.captionGlowRadiusDp(true, 0f), 0.0001f)
+        assertEquals(0f, GlassTheme.captionGlowRadiusDp(false, 0f), 0.0001f)
     }
 
     @Test fun lightTextDetectionByColor() {

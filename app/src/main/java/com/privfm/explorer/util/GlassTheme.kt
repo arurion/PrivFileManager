@@ -180,6 +180,13 @@ object GlassTheme {
      * alphaを上限まで上げ、芯の濃さを確保する(5.5.23)。
      * 半径を絞る分、帯化も遠ざかる。
      *
+     * 5.5.23はライト/ダーク共通の半径3.2dp・alphaほぼ上限で、
+     * 「ダークはモヤモヤしすぎ、ライトは薄すぎ」と評価された。
+     * 白文字+白グロー(ダーク)は同じ色同士で輪郭が膨らんで
+     * 滲むため半径とalphaを絞り、濃色文字+白グロー(ライト)は
+     * 淡い面に溶けるためalpha上限のまま半径を広げて白い芯の
+     * 面積を確保する。文字色で別々のパラメータを持つ(5.5.24)。
+     *
      * 線引きは、見出しだけでなくガラス上の短い文字全般(ドロワーの
      * 操作ラベル・セクション見出し・メタ表示、パネルのラジオ/
      * スイッチのラベル、シートの操作項目、ダイアログのボタン)に
@@ -195,11 +202,13 @@ object GlassTheme {
                 continue
             }
             val density = view.resources.displayMetrics.density
+            val lightText = isLightTextColor(view.currentTextColor)
             view.setShadowLayer(
-                captionGlowRadiusDp(haloScale) * density, 0f,
-                // SKILL例の第2層(0 1px 2px)に寄せ、僅かに下へずらす
-                0.5f * density,
-                captionGlowArgb(isLightTextColor(view.currentTextColor), haloScale)
+                captionGlowRadiusDp(lightText, haloScale) * density, 0f,
+                // SKILL例の第2層(0 1px 2px)に寄せ、僅かに下へずらす。
+                // 明色文字(ダーク)は下への滲みがモヤつきになるため0
+                if (lightText) 0f else 0.5f * density,
+                captionGlowArgb(lightText, haloScale)
             )
             unclipGlowAncestors(view)
             view.invalidate()
@@ -232,13 +241,18 @@ object GlassTheme {
     }
 
     /**
-     * ハローの半径(dp)。既定100%で3.2dp、上限300%でも5.5dp。
-     * CSS 2層の濃い芯(2px)に寄せて半径を絞り、広く薄い
-     * モヤモヤではなく文字際の不透明な芯で読ませる(5.5.23)。
-     * 伸びは平方根で抑え、5.5dpで頭打ちにする。
+     * ハローの半径(dp)。文字色で別々に持つ(5.5.24)。
+     * 明色文字(ダーク)は白文字+白グローで輪郭が膨らむため、
+     * 既定100%で1.7dp・上限300%でも3.0dpに絞って滲みを抑える。
+     * 暗色文字(ライト)は淡い面に白い芯が溶けて薄く見えるため、
+     * 既定100%で5.2dp・上限8.5dpまで広げ、不透明な芯の面積で
+     * 読ませる。伸びはどちらも平方根で抑える。
      */
-    internal fun captionGlowRadiusDp(haloScale: Float): Float =
-        (3.2f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(5.5f)
+    internal fun captionGlowRadiusDp(lightText: Boolean, haloScale: Float): Float {
+        val base = if (lightText) 1.7f else 5.2f
+        val cap = if (lightText) 3.0f else 8.5f
+        return (base * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(cap)
+    }
 
     /** 文字色が明色(白系)かどうか。知覚輝度で判定する */
     internal fun isLightTextColor(argb: Int): Boolean {
@@ -249,17 +263,19 @@ object GlassTheme {
     }
 
     /**
-     * ハローの色(ARGB)。文字色によらず白いグロー。
-     * CSSの2層(10px/.92+2px/.68)は文字際で重なってほぼ
-     * 不透明になるため、1層近似では既定100%のalphaを
-     * 暗色文字で1.00、明色文字でも.95まで上げ、半径を
-     * 絞った芯の不透明度を確保する(5.5.23。5.5.22の
-     * .92/.85+半径5dpはモヤモヤしすぎと評価された)。
+     * ハローの色(ARGB)。文字色によらず白いグローだが、
+     * alphaは文字色で別々に持つ(5.5.24)。
+     * 暗色文字(ライト)はCSS 2層の文字際の不透明度を確保する
+     * ため既定100%で1.00のまま、半径の広さで濃く見せる。
+     * 明色文字(ダーク)は白同士で輪郭が膨らんでモヤつくため、
+     * 既定100%で.55・上限.80まで下げ、半径の絞りと合わせて
+     * 文字の形を保つ(5.5.23の.95+半径3.2dpはモヤモヤしすぎ、
+     * 共通半径3.2dpのライトは薄すぎと評価された)。
      * 強さは平方根で伸ばし、上限で頭打ちにする。
      */
     internal fun captionGlowArgb(lightText: Boolean, haloScale: Float): Int {
-        val base = if (lightText) 0xF2 else 0xFF
-        val cap = if (lightText) 0xFA else 0xFF
+        val base = if (lightText) 0x8C else 0xFF
+        val cap = if (lightText) 0xCC else 0xFF
         val alpha = (base * kotlin.math.sqrt(haloScale.coerceAtLeast(0f)))
             .toInt().coerceIn(0, cap)
         return (alpha shl 24) or 0xFFFFFF
