@@ -157,22 +157,27 @@ object GlassTheme {
     }
 
     /**
-     * ガラス上の短い文字のハロー(SKILL 4-6、Gemini作HTMLプロトタイプの
-     * --halo: 0 0 10px rgb(255 255 255/.92), 0 1px 2px rgb(255 255 255/.68)
-     * をAndroidの1層シャドウで近似)。
+     * ガラス上の短い文字のハロー(SKILL 4-6)。
      *
-     * 線引きはプロトタイプの .on-glass-text と同じで、見出しだけでなく
-     * ガラス上の短い文字全般(ドロワーの操作ラベル・セクション見出し・
-     * メタ表示、パネルのラジオ/スイッチのラベル、シートの操作項目、
-     * ダイアログのボタン)に付ける。長文の本文と一覧のデータ行には
-     * 付けない。文字色は純黒を使わない深いネイビー(#0F172A)で、
-     * ハローと合わせて背後像が透けてもコントラストを確保する。
+     * SKILLの規定は「グローは文字の輪郭の外側に広がる」ことで、
+     * 例は2層のtext-shadow(0 0 10px rgb(255 255 255/.90),
+     * 0 1px 2px rgb(255 255 255/.65))。AndroidのsetShadowLayerは
+     * 1層しか持てないため、半径を抑えた1層で近似する。
      *
-     * ダークは当初、暗色の影へ反転していたが、暗いガラス面では影が
-     * 溶けて上限300%でも見えなかった(実機評価、5.5.20)。明色文字の
-     * 周りに淡い氷青の光を敷く形へ改める。純白を強く敷くと文字の
-     * 輪郭が膨らんで読めなくなるため、既定100%ではalpha約45%に
-     * 留める控えめな光にし、強さはパラメータで変えられるままにする。
+     * 5.5.20までは半径8dp(300%で24dp)+alpha約85%で、隣の文字同士の
+     * 影が融合し、さらにTextViewの境界でクリップされて要素の矩形に
+     * 沿う帯状の光になっていた(実機拡大で指摘)。文字周辺だけが
+     * 光るよう、(1)半径の伸びを平方根で抑え、(2)祖先のクリップを
+     * 限定的に外して影がView境界で切れないようにする。
+     *
+     * 色はテーマではなく文字色で決める。深いネイビーの文字には
+     * 白いグロー、白い文字には暗色のシャドウへ反転する
+     * (SKILL 4-6のダーク例外は、明色文字の場合の規定)。
+     *
+     * 線引きは、見出しだけでなくガラス上の短い文字全般(ドロワーの
+     * 操作ラベル・セクション見出し・メタ表示、パネルのラジオ/
+     * スイッチのラベル、シートの操作項目、ダイアログのボタン)に
+     * 付ける。長文の本文と一覧のデータ行には付けない。
      */
     fun applyCaptionGlow(vararg views: TextView) {
         // ハローの強さは高度なガラスのパラメータ(5.5.16)。既定100%
@@ -180,35 +185,73 @@ object GlassTheme {
         for (view in views) {
             if (haloScale <= 0f) {
                 view.setShadowLayer(0f, 0f, 0f, 0)
+                view.invalidate()
                 continue
             }
-            val night = (view.resources.configuration.uiMode and
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
             val density = view.resources.displayMetrics.density
             view.setShadowLayer(
                 captionGlowRadiusDp(haloScale) * density, 0f,
-                // ライトは従来どおり僅かに下へ。ダークの光は文字中心に敷く
-                if (night) 0f else 0.5f * density,
-                captionGlowArgb(night, haloScale)
+                // SKILL例の第2層(0 1px 2px)に寄せ、僅かに下へずらす
+                0.5f * density,
+                captionGlowArgb(isLightTextColor(view.currentTextColor), haloScale)
             )
+            unclipGlowAncestors(view)
+            view.invalidate()
         }
     }
 
-    /** ハローの半径(dp)。ライト/ダーク共通で、既定100%で8dp */
-    internal fun captionGlowRadiusDp(haloScale: Float): Float = 8f * haloScale
+    /**
+     * 影がTextViewの境界で切れて矩形の帯にならないよう、祖先の
+     * クリップを外す。ただしスクロール・リスト・ドロワーのような
+     * 「中身を切り取ること自体が役割」のコンテナでは止める
+     * (スクロール中の項目がビューポート外へ描かれるのを防ぐ)。
+     * 外すのは最大3階層までで、グローのはみ出し分だけに効かせる。
+     */
+    private fun unclipGlowAncestors(view: View) {
+        var parent = view.parent
+        var levels = 0
+        while (parent is ViewGroup && levels < 3) {
+            if (parent is android.widget.AbsListView ||
+                parent is android.widget.ScrollView ||
+                parent is android.widget.HorizontalScrollView ||
+                parent is androidx.recyclerview.widget.RecyclerView ||
+                parent is androidx.core.widget.NestedScrollView ||
+                parent is androidx.drawerlayout.widget.DrawerLayout
+            ) break
+            parent.clipChildren = false
+            parent.clipToPadding = false
+            parent = parent.parent
+            levels++
+        }
+    }
 
     /**
-     * ハローの色(ARGB)。ライトは従来どおり白(alpha約85%)。
-     * ダークは淡い氷青で、既定100%ではalpha約45%、300%でも
-     * 約85%で頭打ちにして盛りすぎない。
+     * ハローの半径(dp)。既定100%で3.5dp、上限300%でも約6dp。
+     * 以前は8dp×倍率で、影同士が融合して帯になっていた。
+     * 文字の輪郭に沿わせるため、伸びは平方根で抑える。
      */
-    internal fun captionGlowArgb(night: Boolean, haloScale: Float): Int {
-        return if (night) {
-            val alpha = (0x73 * haloScale).toInt().coerceIn(0, 0xD9)
-            (alpha shl 24) or 0xCDE9FF
+    internal fun captionGlowRadiusDp(haloScale: Float): Float =
+        3.5f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))
+
+    /** 文字色が明色(白系)かどうか。知覚輝度で判定する */
+    internal fun isLightTextColor(argb: Int): Boolean {
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return (0.299f * r + 0.587f * g + 0.114f * b) / 255f > 0.55f
+    }
+
+    /**
+     * ハローの色(ARGB)。暗色文字には白いグロー、明色文字には
+     * 暗色のシャドウ。半径を抑えた分、既定100%でも輪郭の外側で
+     * 見える濃さにし、上限では頭打ちにして盛りすぎない。
+     */
+    internal fun captionGlowArgb(lightText: Boolean, haloScale: Float): Int {
+        return if (lightText) {
+            val alpha = (0xCC * haloScale).toInt().coerceIn(0, 0xEB)
+            (alpha shl 24) or 0x050B16
         } else {
-            val alpha = (0xD9 * haloScale).toInt().coerceIn(0, 255)
+            val alpha = (0xBF * haloScale).toInt().coerceIn(0, 0xEB)
             (alpha shl 24) or 0xFFFFFF
         }
     }
