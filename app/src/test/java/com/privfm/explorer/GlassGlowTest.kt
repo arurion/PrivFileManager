@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 文字グロー(5.5.21)。色はテーマではなく文字色で決めること
- * (暗色文字には白いグロー、明色文字には暗色シャドウ)、
+ * 文字グロー(5.5.22)。文字色によらず白いグローであること
+ * (明色文字は輪郭の膨らみを避けて一段薄い)、
  * 半径は文字の輪郭に沿う範囲に抑え、強くしても帯状に
  * 融合しないこと。
  */
@@ -21,24 +21,26 @@ class GlassGlowTest {
     @Test fun darkTextGetsWhiteGlow() {
         val argb = GlassTheme.captionGlowArgb(lightText = false, haloScale = 1f)
         assertEquals(0xFFFFFF, rgb(argb))
-        assertEquals(0xBF, alpha(argb))
+        assertEquals(0xEB, alpha(argb))
     }
 
-    @Test fun lightTextGetsDarkShadow() {
+    @Test fun lightTextAlsoGetsWhiteGlow() {
         val argb = GlassTheme.captionGlowArgb(lightText = true, haloScale = 1f)
-        assertEquals(0x050B16, rgb(argb))
-        assertEquals(0xCC, alpha(argb))
+        assertEquals(0xFFFFFF, rgb(argb))
+        assertEquals(0xD9, alpha(argb))
     }
 
     @Test fun alphaCapsAtMax() {
-        assertEquals(0xEB, alpha(GlassTheme.captionGlowArgb(false, 3f)))
+        assertEquals(0xF5, alpha(GlassTheme.captionGlowArgb(false, 3f)))
         assertEquals(0xEB, alpha(GlassTheme.captionGlowArgb(true, 3f)))
+        // 弱める方向でも効く(25%で約半分の濃さ)
+        assertTrue(alpha(GlassTheme.captionGlowArgb(false, 0.25f)) < 0x80)
     }
 
     @Test fun radiusStaysAroundGlyphs() {
-        assertEquals(3.5f, GlassTheme.captionGlowRadiusDp(1f), 0.0001f)
-        // 上限300%でも約6dp。以前の24dpでは影同士が融合して帯になった
-        assertTrue(GlassTheme.captionGlowRadiusDp(3f) < 6.5f)
+        assertEquals(5f, GlassTheme.captionGlowRadiusDp(1f), 0.0001f)
+        // 上限300%でも8dp。以前の24dpでは影同士が融合して帯になった
+        assertEquals(8f, GlassTheme.captionGlowRadiusDp(3f), 0.0001f)
         assertTrue(GlassTheme.captionGlowRadiusDp(0.5f) < GlassTheme.captionGlowRadiusDp(1f))
         assertEquals(0f, GlassTheme.captionGlowRadiusDp(0f), 0.0001f)
     }

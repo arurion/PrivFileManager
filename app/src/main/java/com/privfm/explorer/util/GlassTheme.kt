@@ -170,9 +170,20 @@ object GlassTheme {
      * 光るよう、(1)半径の伸びを平方根で抑え、(2)祖先のクリップを
      * 限定的に外して影がView境界で切れないようにする。
      *
-     * 色はテーマではなく文字色で決める。深いネイビーの文字には
-     * 白いグロー、白い文字には暗色のシャドウへ反転する
-     * (SKILL 4-6のダーク例外は、明色文字の場合の規定)。
+     * 色は白いグローで統一する。深いネイビーの文字には
+     * 可読性のための白い光、白い文字(ダーク)にも白い光を
+     * 敷き、文字周辺だけ不透明度が上がったように見せる
+     * (5.5.22、ダークも白グローがよいという評価を受けて。
+     * SKILL 4-6のダーク例外=暗色シャドウ反転は採らない)。
+     * 白文字では輪郭が膨らみやすいため、明色文字側のalphaは
+     * 暗色文字側より一段抑える。
+     *
+     * 5.5.22で濃さをGemini作HTMLプロトタイプの--halo
+     * (10px/.92+2px/.68の2層)寄りに上げた。2層の重なりは
+     * 文字際でほぼ不透明になるため、1層近似では既定100%の
+     * alphaを.92、半径を5dpとし、輪郭際の濃さを近づける。
+     * 半径は帯化した8dpより抑え、クリップ解除と合わせて
+     * 文字周辺だけが光る形を保つ。
      *
      * 線引きは、見出しだけでなくガラス上の短い文字全般(ドロワーの
      * 操作ラベル・セクション見出し・メタ表示、パネルのラジオ/
@@ -226,12 +237,13 @@ object GlassTheme {
     }
 
     /**
-     * ハローの半径(dp)。既定100%で3.5dp、上限300%でも約6dp。
-     * 以前は8dp×倍率で、影同士が融合して帯になっていた。
-     * 文字の輪郭に沿わせるため、伸びは平方根で抑える。
+     * ハローの半径(dp)。既定100%で5dp、上限300%でも8dp。
+     * 以前は8dp×倍率(300%で24dp)で、影同士が融合して帯に
+     * なっていた。文字の輪郭に沿わせるため、伸びは平方根で
+     * 抑え、8dpで頭打ちにする。
      */
     internal fun captionGlowRadiusDp(haloScale: Float): Float =
-        3.5f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))
+        (5f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(8f)
 
     /** 文字色が明色(白系)かどうか。知覚輝度で判定する */
     internal fun isLightTextColor(argb: Int): Boolean {
@@ -242,18 +254,19 @@ object GlassTheme {
     }
 
     /**
-     * ハローの色(ARGB)。暗色文字には白いグロー、明色文字には
-     * 暗色のシャドウ。半径を抑えた分、既定100%でも輪郭の外側で
-     * 見える濃さにし、上限では頭打ちにして盛りすぎない。
+     * ハローの色(ARGB)。文字色によらず白いグロー。
+     * 暗色文字の既定100%alphaはGemini作HTMLプロトタイプの
+     * --halo第1層(.92)に合わせ、明色文字は輪郭の膨らみを
+     * 避けて.85とする。強さは平方根で伸ばし、上限で
+     * 頭打ちにする(5.5.21は白.75/暗色シャドウ.80で
+     * 薄いと評価された)。
      */
     internal fun captionGlowArgb(lightText: Boolean, haloScale: Float): Int {
-        return if (lightText) {
-            val alpha = (0xCC * haloScale).toInt().coerceIn(0, 0xEB)
-            (alpha shl 24) or 0x050B16
-        } else {
-            val alpha = (0xBF * haloScale).toInt().coerceIn(0, 0xEB)
-            (alpha shl 24) or 0xFFFFFF
-        }
+        val base = if (lightText) 0xD9 else 0xEB
+        val cap = if (lightText) 0xEB else 0xF5
+        val alpha = (base * kotlin.math.sqrt(haloScale.coerceAtLeast(0f)))
+            .toInt().coerceIn(0, cap)
+        return (alpha shl 24) or 0xFFFFFF
     }
 
     /**
