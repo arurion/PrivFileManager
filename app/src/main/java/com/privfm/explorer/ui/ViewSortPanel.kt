@@ -53,7 +53,13 @@ object ViewSortPanel {
                     backdropOriginY = backdropOriginY
                 )
             } else {
-                setBackgroundResource(R.drawable.bg_panel_popup)
+                background = if (com.privfm.explorer.util.AccentPalette.current(context).isDefault) {
+                    androidx.core.content.ContextCompat.getDrawable(
+                        context, R.drawable.bg_panel_popup
+                    )
+                } else {
+                    GlassTheme.panelDrawable(context)
+                }
             }
             elevation = dp(
                 if (AppPreferences.glassMode == GlassMode.ADVANCED) 8 else 12
@@ -135,6 +141,7 @@ object ViewSortPanel {
             // 見出し・ラジオ・スイッチの短いラベル全般にハローを付ける
             // (HTMLプロトタイプの .on-glass-text と同じ線引き)
             GlassTheme.applyOnGlassText(layout)
+            GlassTheme.applyAccentToView(layout)
         }
         return layout
     }

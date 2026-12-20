@@ -62,7 +62,7 @@ object Breadcrumb {
                 container.addView(TextView(context).apply {
                     text = "›"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                    setTextColor(GlassTheme.color(context, R.color.text_secondary))
                     gravity = Gravity.CENTER_VERTICAL
                 })
             }
@@ -71,7 +71,7 @@ object Breadcrumb {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(
-                    ContextCompat.getColor(
+                    GlassTheme.color(
                         context,
                         if (isCurrent) R.color.text_on_chrome else R.color.text_secondary
                     )

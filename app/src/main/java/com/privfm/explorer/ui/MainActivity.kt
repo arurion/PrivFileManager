@@ -125,12 +125,9 @@ class MainActivity : AppCompatActivity() {
                 com.privfm.explorer.util.GlassMode.ADVANCED
             ) {
                 // スクリムは背景の色味に寄せた低alpha(SKILL 4-5、0.3以下)
-                val night = (resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                if (night) 0x42050B16 else 0x2E1E3A64
+                com.privfm.explorer.util.AccentPalette.current(this).scrim
             } else {
-                getColor(R.color.scrim)
+                com.privfm.explorer.util.GlassTheme.color(this, R.color.scrim)
             }
         )
         if (com.privfm.explorer.util.AppPreferences.glassMode ==
@@ -346,6 +343,7 @@ class MainActivity : AppCompatActivity() {
         if (::adapter.isInitialized) {
             applyViewMode()
             applyAccentColor()
+            applyDrawerSelection()
             applyAppearanceExtras()
             adapter.notifyDataSetChanged()
             invalidateOptionsMenu()
@@ -723,6 +721,13 @@ class MainActivity : AppCompatActivity() {
                 android.graphics.Color.blue(tint.color)
             )
             binding.root.setBackgroundColor(color)
+        } else if (!com.privfm.explorer.util.AccentPalette.current(this).isDefault) {
+            binding.root.background = com.privfm.explorer.util.GlassTheme
+                .environmentDrawable(
+                    this,
+                    AppPreferences.glassMode ==
+                        com.privfm.explorer.util.GlassMode.ADVANCED
+                )
         } else if (AppPreferences.glassMode ==
             com.privfm.explorer.util.GlassMode.ADVANCED
         ) {
@@ -730,26 +735,21 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.root.setBackgroundResource(R.drawable.bg_environment)
         }
+        // 読み込みオーバーレイの面もテーマカラーへ
+        binding.loadingOverlay.setBackgroundColor(
+            com.privfm.explorer.util.GlassTheme.color(this, R.color.glass_wide)
+        )
     }
 
     /** テーマカラー設定をFABへ反映する(既定ではテーマの色のまま) */
     private fun applyAccentColor() {
         // FABは実行ボタンとして輪郭をはっきり立たせる(SKILL 1)。
         // 高度ガラスでも半透明化せず、内部の矩形や影が透ける事故を防ぐ
-        val base = if (AppPreferences.isDefaultAccent) {
-            androidx.core.content.ContextCompat.getColor(this, R.color.chrome_tint)
-        } else {
-            AppPreferences.accentColor
-        }
+        val palette = com.privfm.explorer.util.AccentPalette.current(this)
         binding.fabCreate.backgroundTintList =
-            android.content.res.ColorStateList.valueOf(
-                android.graphics.Color.argb(
-                    255,
-                    android.graphics.Color.red(base),
-                    android.graphics.Color.green(base),
-                    android.graphics.Color.blue(base)
-                )
-            )
+            android.content.res.ColorStateList.valueOf(palette.chrome)
+        binding.fabCreate.imageTintList =
+            android.content.res.ColorStateList.valueOf(palette.onChrome)
     }
 
     /** ツールバータイトルから起点ストレージを切り替える */
@@ -814,7 +814,39 @@ class MainActivity : AppCompatActivity() {
         // メニュー項目のViewは表示時に作られるためpostで拾う
         binding.navigationView.post {
             com.privfm.explorer.util.GlassTheme.applyOnGlassText(binding.navigationView)
+            com.privfm.explorer.util.GlassTheme.applyAccentToView(binding.navigationView)
         }
+        binding.navigationView.postDelayed({
+            com.privfm.explorer.util.GlassTheme.applyAccentToView(binding.navigationView)
+        }, 350)
+    }
+
+    /** ドロワーの現在地表示。高度ガラス、またはテーマカラー変更時に付ける */
+    private fun applyDrawerSelection() {
+        val palette = com.privfm.explorer.util.AccentPalette.current(this)
+        if (com.privfm.explorer.util.AppPreferences.glassMode !=
+            com.privfm.explorer.util.GlassMode.ADVANCED && palette.isDefault
+        ) return
+        val density = resources.displayMetrics.density
+        val selected = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(palette.selectedTop, palette.selectedBottom)
+        ).apply {
+            cornerRadius = 4f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), palette.selectedEdge)
+        }
+        binding.navigationView.itemBackground =
+            android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), selected)
+                addState(
+                    intArrayOf(android.R.attr.state_pressed),
+                    android.graphics.drawable.ColorDrawable(palette.pressed)
+                )
+                addState(
+                    intArrayOf(),
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                )
+            }
     }
 
     private fun setupNavigationDrawer() {
@@ -822,32 +854,7 @@ class MainActivity : AppCompatActivity() {
             com.privfm.explorer.util.GlassMode.ADVANCED
         ) {
             // 現在地は巨大なピルではなく、4dp角丸のクリアな光沢枠で示す(SKILL 5)
-            val density = resources.displayMetrics.density
-            val night = (resources.configuration.uiMode and
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-            val selected = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                if (night) {
-                    intArrayOf(0x663884E8, 0x4D245EB3)
-                } else {
-                    intArrayOf(0xCCE8FAFF.toInt(), 0xA8CBEBFF.toInt())
-                }
-            ).apply {
-                cornerRadius = 4f * density
-                setStroke(
-                    (1f * density).toInt().coerceAtLeast(1),
-                    if (night) 0xFF68B4FF.toInt() else 0xFF5CA4F4.toInt()
-                )
-            }
-            val itemBackground = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_checked), selected)
-                addState(
-                    intArrayOf(),
-                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-                )
-            }
-            binding.navigationView.itemBackground = itemBackground
+            applyDrawerSelection()
             binding.drawerLayout.addDrawerListener(
                 object : androidx.drawerlayout.widget.DrawerLayout.DrawerListener {
                     override fun onDrawerSlide(drawerView: android.view.View, slideOffset: Float) {
@@ -860,6 +867,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onDrawerOpened(drawerView: android.view.View) {
+                        // メニュー項目Viewは表示時に作られるため、開いた時点で
+                        // 見出し・区切り線へテーマカラーを届ける
+                        com.privfm.explorer.util.GlassTheme.applyAccentToView(
+                            binding.navigationView
+                        )
                         (binding.navigationView.background as?
                             com.privfm.explorer.util.GlassDrawable)
                             ?.setBackdropOrigin(
@@ -1291,6 +1303,7 @@ class MainActivity : AppCompatActivity() {
             GlassTheme.applyToDialogSurface(view)
             sheet.setContentView(view)
             sheet.show()
+            GlassTheme.applyAccentToWindow(sheet)
         } else {
             val dialog = MaterialAlertDialogBuilder(this)
                 .setTitle(title)
@@ -1423,7 +1436,7 @@ class MainActivity : AppCompatActivity() {
         val snackbar = com.google.android.material.snackbar.Snackbar
             .make(binding.fileListView, "$count 件を${verb}しました。貼り付け先へ移動してください(長押しで取消)", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
             .setAction("貼り付け") { pasteClipboard() }
-            .setActionTextColor(getColor(R.color.inverse_primary))
+            .setActionTextColor(com.privfm.explorer.util.GlassTheme.color(this, R.color.inverse_primary))
         snackbar.anchorView = binding.fabCreate
         snackbar.show()
         // Snackbarのアクションは1つだけのため、取消は長押しに割り当てる

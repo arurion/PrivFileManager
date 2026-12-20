@@ -12,7 +12,9 @@ import com.privfm.explorer.databinding.ItemFileBinding
 import com.privfm.explorer.fs.FileEntry
 import com.privfm.explorer.fs.FileTypeDetector
 import com.privfm.explorer.util.AppPreferences
+import com.privfm.explorer.util.AccentPalette
 import com.privfm.explorer.util.GlassMode
+import com.privfm.explorer.util.GlassTheme
 import com.privfm.explorer.util.ViewMode
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -72,7 +74,7 @@ class FileAdapter(
             holder.binding.iconView.setImageResource(R.drawable.ic_folder_up)
             holder.binding.iconView.imageTintList = ColorStateList.valueOf(
                 AppPreferences.folderColorPreset?.color
-                    ?: ContextCompat.getColor(context, R.color.icon_folder)
+                    ?: GlassTheme.color(context, R.color.icon_folder)
             )
             holder.binding.nameView.text = ".."
             holder.binding.sizeView.text = ""
@@ -108,18 +110,20 @@ class FileAdapter(
                     entry.isDirectory && AppPreferences.folderColorPreset != null ->
                         AppPreferences.folderColorPreset!!.color
                     entry.isDirectory && !AppPreferences.isDefaultAccent ->
-                        AppPreferences.accentColor
-                    else -> ContextCompat.getColor(context, tintRes)
+                        AccentPalette.current(context).chrome
+                    else -> GlassTheme.color(context, tintRes)
                 }
             )
         }
         holder.binding.selectedBadge.visibility =
             if (selected) android.view.View.VISIBLE else android.view.View.GONE
         holder.binding.selectedBadge.imageTintList = ColorStateList.valueOf(
-            if (AppPreferences.isDefaultAccent)
-                ContextCompat.getColor(context, R.color.chrome_tint)
-            else AppPreferences.accentColor
+            GlassTheme.color(context, R.color.chrome_tint)
         )
+        // 補助文字(サイズ・メタ)もテーマカラーへ寄せる
+        val secondary = GlassTheme.color(context, R.color.text_secondary)
+        holder.binding.sizeView.setTextColor(secondary)
+        holder.binding.metaView.setTextColor(secondary)
 
         holder.binding.nameView.text = entry.name
         // サイズは右下に小さく出す。フォルダは <DIR>。表示項目設定で消せる
@@ -148,14 +152,19 @@ class FileAdapter(
 
         // 選択行はシェーダーを都度生成せず、クリアな光沢枠で示す。
         // 高度ガラスだけ専用の枠にし、軽量/なしの見た目は変えない
-        holder.itemView.setBackgroundResource(
-            when {
-                !selected -> 0
-                AppPreferences.glassMode == GlassMode.ADVANCED ->
+        if (!selected) {
+            holder.itemView.background = null
+        } else if (!AccentPalette.current(context).isDefault) {
+            holder.itemView.background = GlassTheme.selectedRowDrawable(context)
+        } else {
+            holder.itemView.setBackgroundResource(
+                if (AppPreferences.glassMode == GlassMode.ADVANCED) {
                     R.drawable.bg_selected_row_advanced
-                else -> R.drawable.bg_selected_row
-            }
-        )
+                } else {
+                    R.drawable.bg_selected_row
+                }
+            )
+        }
         holder.itemView.isSelected = selected
         holder.itemView.contentDescription = buildString {
             append(entry.name)

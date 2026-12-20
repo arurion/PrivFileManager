@@ -93,16 +93,18 @@ class GlassDrawable(
      * 見えるため、色とalphaを分けて持つ(SKILL 4-2)。ダーク用ティントは
      * 高度ガラス専用の値で、軽量/なしの色トークンは変えない。
      */
-    private val tint: Int = if (night) 0xFF3884E8.toInt() else 0xFF68B4FF.toInt()
+    // テーマカラーから派生したパレット(5.5.26)。既定の青では従来値そのまま
+    private val palette: AccentPalette = AccentPalette.current(context)
+    private val tint: Int = palette.tint
 
     /** 背後キャプチャが無いオーバーレイの不透明等価色(SKILL 4-7) */
     private val opaqueEquivalent: Int = when {
-        !night && variant == Variant.CHROME -> 0xFFCCE5FF.toInt()
-        !night && variant == Variant.DRAWER -> 0xFFA9D4FF.toInt()
-        !night -> 0xFFA4D1FF.toInt()
-        variant == Variant.CHROME -> 0xFF1B3B68.toInt()
-        variant == Variant.DRAWER -> 0xFF255392.toInt()
-        else -> 0xFF27589A.toInt()
+        palette.isDefault && !night && variant == Variant.CHROME -> 0xFFCCE5FF.toInt()
+        palette.isDefault && !night && variant == Variant.DRAWER -> 0xFFA9D4FF.toInt()
+        palette.isDefault && !night -> 0xFFA4D1FF.toInt()
+        variant == Variant.CHROME -> palette.chromeOpaque
+        variant == Variant.DRAWER -> palette.panelOpaque
+        else -> palette.panelOpaque
     }
 
     private var backdrop: Bitmap? = backdrop
@@ -434,7 +436,7 @@ class GlassDrawable(
         val w = (1f * density).coerceAtLeast(1f)
         edgePaint.strokeWidth = w
         // 外縁(引き締め色)
-        edgePaint.color = if (night) 0x7306101E else 0x661E3A64
+        edgePaint.color = if (palette.isDefault) (if (night) 0x7306101E else 0x661E3A64) else palette.edge
         if (variant == Variant.PANEL || variant == Variant.DIALOG) {
             val outer = RectF(
                 rect.left + w / 2, rect.top + w / 2,
@@ -454,7 +456,7 @@ class GlassDrawable(
             }
         }
         // 光側の内側ハイライト(上端、ヘッダー以外は左端も)
-        edgePaint.color = if (night) 0x5998D0FF else 0xB8FFFFFF.toInt()
+        edgePaint.color = if (palette.isDefault) (if (night) 0x5998D0FF else 0xB8FFFFFF.toInt()) else AccentPalette.withAlpha(palette.tint, if (night) 0x59 else 0xB8)
         canvas.drawLine(
             rect.left + radius, rect.top + w * 1.5f,
             rect.right - radius, rect.top + w * 1.5f, edgePaint
@@ -466,7 +468,7 @@ class GlassDrawable(
             )
         }
         // 影側の内側の沈み(下端、パネル/ダイアログは右端も)。ごく淡く
-        edgePaint.color = if (night) 0x4D040A14 else 0x1F1E3A64
+        edgePaint.color = if (palette.isDefault) (if (night) 0x4D040A14 else 0x1F1E3A64) else AccentPalette.withAlpha(palette.edge, 0x4D)
         canvas.drawLine(
             rect.left + radius, rect.bottom - w * 1.5f,
             rect.right - radius, rect.bottom - w * 1.5f, edgePaint

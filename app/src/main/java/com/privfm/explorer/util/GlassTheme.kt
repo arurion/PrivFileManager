@@ -12,6 +12,9 @@ import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -47,14 +50,23 @@ object GlassTheme {
         )
         controller.isAppearanceLightStatusBars = lightBars
         controller.isAppearanceLightNavigationBars = lightBars
+        val palette = AccentPalette.current(activity)
         if (AppPreferences.glassMode == GlassMode.ADVANCED) {
             // ステータスバーとヘッダーの合成色を連続させ、別色の帯を出さない。
             // 高度ガラスのときだけ変え、軽量/なしの見た目は変えない
-            activity.window.statusBarColor =
-                if (night) 0xFF152E52.toInt() else 0xFFDCEEFF.toInt()
+            activity.window.statusBarColor = palette.statusBar
+        } else if (!palette.isDefault) {
+            activity.window.statusBarColor = palette.chromeOpaque
+        }
+        if (!palette.isDefault) {
+            activity.window.navigationBarColor = palette.bgMid
+            activity.window.setBackgroundDrawable(
+                environmentDrawable(activity, AppPreferences.glassMode == GlassMode.ADVANCED)
+            )
         }
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         applyToView(root, AppPreferences.glassMode)
+        applyAccentToView(root)
     }
 
     val advancedSupported: Boolean
@@ -118,7 +130,15 @@ object GlassTheme {
 
     /** ボトムシートの面へ高度ガラスを掛ける(静的な面だけ) */
     fun applyToDialogSurface(view: View) {
-        if (AppPreferences.glassMode != GlassMode.ADVANCED) return
+        applyAccentToView(view)
+        // ドラッグハンドルは面の外(親側)にあるので親も走査する
+        (view.parent as? View)?.let { applyAccentToView(it) }
+        view.post { applyAccentToView(view); (view.parent as? View)?.let { applyAccentToView(it) } }
+        if (AppPreferences.glassMode != GlassMode.ADVANCED) {
+            val palette = AccentPalette.current(view.context)
+            if (!palette.isDefault) view.background = sheetDrawable(view.context)
+            return
+        }
         val content = contentOf(view.context)
         val backdrop = content?.let { captureBackdrop(it) }
         val drawable = GlassDrawable(
@@ -135,9 +155,28 @@ object GlassTheme {
         applyOnGlassText(view)
     }
 
+    /** ダイアログ/シートのシステムバー色をテーマカラーへ寄せる */
+    fun applyAccentToWindow(dialog: android.app.Dialog) {
+        val palette = AccentPalette.current(dialog.context)
+        if (palette.isDefault) return
+        dialog.window?.statusBarColor = palette.statusBar
+        dialog.window?.navigationBarColor = palette.statusBar
+    }
+
     /** ダイアログの面へ高度ガラスを掛ける */
     fun applyToDialog(dialog: android.app.Dialog) {
-        if (AppPreferences.glassMode != GlassMode.ADVANCED) return
+        applyAccentToWindow(dialog)
+        dialog.window?.decorView?.let { decor ->
+            applyAccentToView(decor)
+            decor.post { applyAccentToView(decor) }
+        }
+        if (AppPreferences.glassMode != GlassMode.ADVANCED) {
+            val palette = AccentPalette.current(dialog.context)
+            if (!palette.isDefault) {
+                dialog.window?.setBackgroundDrawable(panelDrawable(dialog.context))
+            }
+            return
+        }
         val content = contentOf(dialog.context)
         val backdrop = content?.let { captureBackdrop(it) }
         val drawable = GlassDrawable(
@@ -502,39 +541,342 @@ object GlassTheme {
                 removeHaloOverlay(view)
             }
         }
+        // テーマカラーが既定以外なら、面もパレット派生色で貼り替える(5.5.26)。
+        // 既定の青では従来のXMLドロワブルのまま
+        val palette = AccentPalette.current(view.context)
         when (view.tag as? String) {
             "glass_chrome" -> when {
-                mode == GlassMode.NONE ->
-                    view.setBackgroundResource(R.drawable.bg_chrome_opaque)
                 mode == GlassMode.ADVANCED && advancedSupported ->
                     view.background = GlassDrawable(view.context, GlassDrawable.Variant.CHROME)
+                !palette.isDefault ->
+                    view.background = chromeDrawable(view.context, mode == GlassMode.NONE)
+                mode == GlassMode.NONE ->
+                    view.setBackgroundResource(R.drawable.bg_chrome_opaque)
                 else -> view.setBackgroundResource(R.drawable.bg_chrome_glass)
             }
-            "glass_content" -> view.setBackgroundResource(
-                when (mode) {
-                    GlassMode.NONE -> R.drawable.bg_content_opaque
-                    // 高度ガラスだけ本体を静かな半透明へ。軽量の見た目は変えない
-                    GlassMode.ADVANCED -> R.drawable.bg_content_advanced
-                    GlassMode.LIGHT -> R.drawable.bg_content
-                }
-            )
+            "glass_content" -> if (!palette.isDefault) {
+                view.background = contentDrawable(view.context, mode)
+            } else {
+                view.setBackgroundResource(
+                    when (mode) {
+                        GlassMode.NONE -> R.drawable.bg_content_opaque
+                        // 高度ガラスだけ本体を静かな半透明へ。軽量の見た目は変えない
+                        GlassMode.ADVANCED -> R.drawable.bg_content_advanced
+                        GlassMode.LIGHT -> R.drawable.bg_content
+                    }
+                )
+            }
             // ドロワーヘッダーは親ドロワーのガラス面をそのまま使う。
             // 重ねて貼ると入れ子ガラスで濃度の継ぎ目ができる(SKILL 4-2)
-            "glass_nav_header" -> if (mode == GlassMode.ADVANCED) {
-                view.background = null
-            } else {
-                view.setBackgroundResource(R.drawable.bg_nav_header)
+            "glass_nav_header" -> when {
+                mode == GlassMode.ADVANCED -> view.background = null
+                !palette.isDefault -> view.background = navHeaderDrawable(view.context)
+                else -> view.setBackgroundResource(R.drawable.bg_nav_header)
             }
             "glass_drawer" -> when {
                 mode == GlassMode.ADVANCED && advancedSupported ->
                     view.background = GlassDrawable(view.context, GlassDrawable.Variant.DRAWER)
+                !palette.isDefault -> view.background = drawerDrawable(view.context)
                 else -> view.setBackgroundResource(R.drawable.bg_drawer_glass)
             }
+        }
+        // ルートの環境光背景(bg_environment)もテーマカラーへ寄せる。
+        // メイン画面はapplyAppearanceExtras側で上書きする
+        if (!palette.isDefault && view.parent is ViewGroup &&
+            (view.parent as ViewGroup).id == android.R.id.content
+        ) {
+            view.background = environmentDrawable(view.context, mode == GlassMode.ADVANCED)
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
                 applyToView(view.getChildAt(i), mode, chrome, glow)
             }
         }
+    }
+
+    // ---- テーマカラー派生パレットの適用(5.5.26) ----
+
+    /** 色リソースをテーマカラー派生値へ読み替える。既定の青ではリソースそのまま */
+    fun color(context: Context, resId: Int): Int {
+        val palette = AccentPalette.current(context)
+        if (palette.isDefault) return androidx.core.content.ContextCompat.getColor(context, resId)
+        return when (resId) {
+            R.color.chrome_tint -> palette.chrome
+            R.color.on_accent -> palette.onChrome
+            R.color.glass_tint -> palette.tint
+            R.color.glass_inactive -> palette.glassInactive
+            R.color.glass_wide -> palette.glassWide
+            R.color.glass_standard -> palette.glassStandard
+            R.color.glass_active -> palette.glassActive
+            R.color.glass_standard_opaque -> palette.chromeOpaque
+            R.color.glass_wide_opaque -> palette.drawerOpaque
+            R.color.glass_active_opaque -> palette.navHeaderOpaque
+            R.color.content_surface -> palette.contentSurface
+            R.color.advanced_content_surface -> palette.advancedContentSurface
+            R.color.content_surface_opaque -> palette.contentOpaque
+            R.color.surface_variant -> palette.surfaceVariant
+            R.color.color_outline -> palette.outline
+            R.color.text_secondary -> palette.textSecondary
+            R.color.chrome_edge -> palette.edge
+            R.color.scrim -> palette.scrim
+            R.color.state_selected -> AccentPalette.withAlpha(palette.tint, 0x4D)
+            R.color.state_pressed -> palette.pressed
+            R.color.inverse_primary -> palette.inversePrimary
+            R.color.icon_folder, R.color.icon_code -> palette.chrome
+            R.color.icon_generic -> palette.iconGeneric
+            R.color.icon_document -> palette.iconDocument
+            R.color.bg_base, R.color.bg_gradient_mid -> palette.bgMid
+            R.color.bg_gradient_start -> palette.bgStart
+            R.color.bg_gradient_end -> palette.bgEnd
+            else -> androidx.core.content.ContextCompat.getColor(context, resId)
+        }
+    }
+
+    private fun dp(context: Context, v: Float): Int =
+        (v * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+    private fun solid(color: Int, radiusDp: Float = 0f, context: Context? = null) =
+        GradientDrawable().apply {
+            setColor(color)
+            if (radiusDp > 0f && context != null) cornerRadius = dp(context, radiusDp).toFloat()
+        }
+
+    private fun sheen(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0x40FFFFFF, 0x00FFFFFF, 0x00FFFFFF)
+    )
+
+    private fun edgeLine(context: Context, color: Int, gravity: Int): LayerDrawable {
+        val base = GradientDrawable().apply { setColor(android.graphics.Color.TRANSPARENT) }
+        val line = GradientDrawable().apply { setColor(color) }
+        return LayerDrawable(arrayOf(base, line)).apply {
+            if (gravity == Gravity.BOTTOM || gravity == Gravity.TOP) {
+                setLayerHeight(1, dp(context, 1f))
+            } else {
+                setLayerWidth(1, dp(context, 1f))
+            }
+            setLayerGravity(1, gravity)
+        }
+    }
+
+    /** 環境光グラデーション(bg_environment / _advanced のパレット版) */
+    fun environmentDrawable(context: Context, advanced: Boolean): Drawable {
+        val p = AccentPalette.current(context)
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (advanced) intArrayOf(p.advancedBgStart, p.advancedBgMid, p.advancedBgEnd)
+            else intArrayOf(p.bgStart, p.bgMid, p.bgEnd)
+        )
+        if (!advanced) return base
+        fun glow(color: Int, cx: Float, cy: Float, radiusDp: Float) =
+            GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                setGradientCenter(cx, cy)
+                gradientRadius = dp(context, radiusDp).toFloat()
+                colors = intArrayOf(color, AccentPalette.withAlpha(color, 0))
+            }
+        return LayerDrawable(
+            arrayOf(
+                base,
+                glow(p.glowTopLeft, 0.12f, 0.04f, 520f),
+                glow(p.glowTopRight, 0.92f, 0.18f, 460f),
+                glow(p.glowBottomRight, 0.88f, 0.96f, 520f)
+            )
+        )
+    }
+
+    /** ヘッダー等のクローム面(軽量ガラス/ガラスなし) */
+    fun chromeDrawable(context: Context, opaque: Boolean): Drawable {
+        val p = AccentPalette.current(context)
+        val base = solid(if (opaque) p.chromeOpaque else p.glassStandard)
+        val top = GradientDrawable().apply { setColor(0xC7FFFFFF.toInt()) }
+        val bottom = GradientDrawable().apply { setColor(p.edge) }
+        return LayerDrawable(arrayOf(base, sheen(), top, bottom)).apply {
+            setLayerHeight(2, dp(context, 1f)); setLayerGravity(2, Gravity.TOP)
+            setLayerHeight(3, dp(context, 1f)); setLayerGravity(3, Gravity.BOTTOM)
+        }
+    }
+
+    fun contentDrawable(context: Context, mode: GlassMode): Drawable {
+        val p = AccentPalette.current(context)
+        return solid(
+            when (mode) {
+                GlassMode.NONE -> p.contentOpaque
+                GlassMode.ADVANCED -> p.advancedContentSurface
+                GlassMode.LIGHT -> p.contentSurface
+            }
+        )
+    }
+
+    fun drawerDrawable(context: Context): Drawable {
+        val p = AccentPalette.current(context)
+        val left = GradientDrawable().apply { setColor(p.edge) }
+        return LayerDrawable(arrayOf(solid(p.drawerOpaque), sheen(), left)).apply {
+            setLayerWidth(2, dp(context, 1f)); setLayerGravity(2, Gravity.LEFT)
+        }
+    }
+
+    fun navHeaderDrawable(context: Context): Drawable {
+        val p = AccentPalette.current(context)
+        val bottom = GradientDrawable().apply { setColor(p.edge) }
+        return LayerDrawable(arrayOf(solid(p.navHeaderOpaque), sheen(), bottom)).apply {
+            setLayerHeight(2, dp(context, 1f)); setLayerGravity(2, Gravity.BOTTOM)
+        }
+    }
+
+    /** 表示パネル/ダイアログ(非高度)の面 */
+    fun panelDrawable(context: Context): Drawable {
+        val p = AccentPalette.current(context)
+        return GradientDrawable().apply {
+            cornerRadius = dp(context, 8f).toFloat()
+            setColor(p.contentOpaque)
+            setStroke(dp(context, 1f), p.edge)
+        }
+    }
+
+    fun sheetDrawable(context: Context): Drawable {
+        val p = AccentPalette.current(context)
+        val r = dp(context, 8f).toFloat()
+        return GradientDrawable().apply {
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            setColor(p.contentOpaque)
+            setStroke(dp(context, 1f), p.edge)
+        }
+    }
+
+    /** 選択行(ライト/ダーク・高度/軽量共通のパレット版) */
+    fun selectedRowDrawable(context: Context): Drawable {
+        val p = AccentPalette.current(context)
+        val inset = dp(context, 4f)
+        val row = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(p.selectedTop, p.selectedBottom)
+        ).apply {
+            cornerRadius = dp(context, 4f).toFloat()
+            setStroke(dp(context, 1f), p.selectedEdge)
+        }
+        return LayerDrawable(arrayOf(row)).apply {
+            setLayerInset(0, inset, dp(context, 2f), inset, dp(context, 2f))
+        }
+    }
+
+    /**
+     * コントロールと補助文字へテーマカラーを当てる。
+     * Material部品はcolorPrimary(固定の青)で描かれるため、既定以外の
+     * テーマカラーではここで明示的に塗り替える。動的に組み立てた
+     * 画面(設定・表示パネル・ダイアログ)でも組み立て後に呼ぶ。
+     */
+    fun applyAccentToView(root: View) {
+        val p = AccentPalette.current(root.context)
+        if (p.isDefault) return
+        fun checkedList(on: Int, off: Int) = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf()
+            ),
+            intArrayOf(on, AccentPalette.withAlpha(off, 0x66), off)
+        )
+        fun walk(view: View, inNav: Boolean = false) {
+            when (view) {
+                is com.google.android.material.materialswitch.MaterialSwitch -> {
+                    view.thumbTintList = checkedList(p.onChrome, p.outline)
+                    view.trackTintList = checkedList(
+                        p.chrome, AccentPalette.withAlpha(p.surfaceVariant, 0xCC)
+                    )
+                    view.trackDecorationTintList = checkedList(p.onChrome, p.outline)
+                }
+                is com.google.android.material.slider.Slider -> {
+                    view.thumbTintList = ColorStateList.valueOf(p.chrome)
+                    view.trackActiveTintList = ColorStateList.valueOf(p.chrome)
+                    view.trackInactiveTintList = ColorStateList.valueOf(p.surfaceVariant)
+                    view.haloTintList = ColorStateList.valueOf(p.pressed)
+                    view.tickActiveTintList = ColorStateList.valueOf(p.onChrome)
+                    view.tickInactiveTintList = ColorStateList.valueOf(p.outline)
+                }
+                is android.widget.CompoundButton -> {
+                    view.buttonTintList = checkedList(p.chrome, p.outline)
+                }
+                is com.google.android.material.floatingactionbutton.FloatingActionButton -> {
+                    view.backgroundTintList = ColorStateList.valueOf(p.chrome)
+                    view.imageTintList = ColorStateList.valueOf(p.onChrome)
+                }
+                is android.widget.ProgressBar -> {
+                    view.indeterminateTintList = ColorStateList.valueOf(p.chrome)
+                    view.progressTintList = ColorStateList.valueOf(p.chrome)
+                }
+                is android.widget.EditText -> {
+                    view.backgroundTintList = ColorStateList(
+                        arrayOf(
+                            intArrayOf(android.R.attr.state_focused),
+                            intArrayOf()
+                        ),
+                        intArrayOf(p.chrome, p.outline)
+                    )
+                    view.highlightColor = p.pressed
+                }
+                is android.widget.Button -> {
+                    // ダイアログの操作ボタン等。危険色のボタンは呼び出し側で
+                    // 後から上書きされる前提で、通常ボタンだけ寄せる
+                    if (view.currentTextColor != color(view.context, R.color.danger)) {
+                        view.setTextColor(p.chrome)
+                    }
+                }
+                is com.google.android.material.navigation.NavigationView -> {
+                    val primary = androidx.core.content.ContextCompat.getColor(
+                        view.context, R.color.text_primary
+                    )
+                    view.itemIconTintList = checkedList(p.chrome, p.textSecondary)
+                    view.itemTextColor = checkedList(p.chrome, primary)
+                    if (view.headerCount > 0) {
+                        view.getHeaderView(0).background = navHeaderDrawable(view.context)
+                    }
+                    // 見出し色は再バインドのたびpresenterが上書きするので、
+                    // 公開APIが無い分はpresenterへ直接設定する
+                    runCatching {
+                        val presenterField = view.javaClass.getDeclaredField("presenter")
+                        presenterField.isAccessible = true
+                        val presenter = presenterField.get(view)
+                        presenter.javaClass
+                            .getMethod("setSubheaderColor", ColorStateList::class.java)
+                            .invoke(presenter, ColorStateList.valueOf(p.textSecondary))
+                        presenter.javaClass
+                            .getMethod("updateMenuView", Boolean::class.javaPrimitiveType)
+                            .invoke(presenter, false)
+                    }
+                }
+            }
+            if (view is TextView && view !is android.widget.Button) {
+                val secondary = androidx.core.content.ContextCompat.getColor(
+                    view.context, R.color.text_secondary
+                )
+                if (view.currentTextColor == secondary) view.setTextColor(p.textSecondary)
+                // ドロワーの見出しはcolorOnSurfaceVariant(青灰)で描かれる
+                if (inNav) {
+                    val tv = android.util.TypedValue()
+                    if (view.context.theme.resolveAttribute(
+                            com.google.android.material.R.attr.colorOnSurfaceVariant, tv, true
+                        ) && view.currentTextColor == tv.data
+                    ) view.setTextColor(p.textSecondary)
+                }
+            }
+            if (view.javaClass.name.contains("DragHandle") ||
+                (view.javaClass == View::class.java && view.width in 40..220 &&
+                    view.height in 4..20 && view.background != null)
+            ) {
+                // ボトムシートのつまみ(36x4dpの単色View)
+                view.backgroundTintList = ColorStateList.valueOf(p.outline)
+            }
+            // ドロワーの区切り線(高さ1dp前後の単色View)
+            if (inNav && view.height in 1..4 &&
+                view.background is android.graphics.drawable.ColorDrawable
+            ) {
+                view.setBackgroundColor(p.outline)
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i), inNav || view is com.google.android.material.navigation.NavigationView)
+            }
+        }
+        walk(root)
     }
 }

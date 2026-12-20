@@ -70,7 +70,7 @@ object SettingsUi {
     private class Ctx(val context: Context, val actions: Actions) {
         val density: Float = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-        fun color(res: Int): Int = ContextCompat.getColor(context, res)
+        fun color(res: Int): Int = GlassTheme.color(context, res)
     }
 
     fun build(context: Context, category: Category?, actions: Actions): View {
@@ -91,9 +91,16 @@ object SettingsUi {
         // 設定の項目名・値・見出しはガラス上の短い文字として
         // ハローを付ける。長文注記(note)はno_glowで除外(5.5.23)
         GlassTheme.applyOnGlassText(container)
+        GlassTheme.applyAccentToView(container)
         return ScrollView(context).apply {
             tag = "glass_content"
-            setBackgroundResource(R.drawable.bg_content)
+            if (com.privfm.explorer.util.AccentPalette.current(context).isDefault) {
+                setBackgroundResource(R.drawable.bg_content)
+            } else {
+                background = GlassTheme.contentDrawable(
+                    context, com.privfm.explorer.util.AppPreferences.glassMode
+                )
+            }
             addView(
                 container,
                 ViewGroup.LayoutParams(
@@ -668,7 +675,7 @@ object SettingsUi {
             c.actions.onChanged()
         }
         switchRow(
-            c, parent, "Material You(Dynamic Color)", "部品の色だけ壁紙色になる。再起動後に反映",
+            c, parent, "Material You(Dynamic Color)", "壁紙色を優先する。再起動後に反映",
             AppPreferences.dynamicColor
         ) { AppPreferences.dynamicColor = it }
         choiceRow(

@@ -3,6 +3,7 @@ package com.privfm.explorer
 
 import android.app.Application
 import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.DynamicColorsOptions
 import androidx.appcompat.app.AppCompatDelegate
 import com.privfm.explorer.util.AppPreferences
 import com.privfm.explorer.util.ThemeMode
@@ -24,12 +25,21 @@ class PrivFmApplication : Application() {
             }
         )
 
-        // Dynamic Color(Material You)は設定で有効化した場合のみ適用する。
-        // 既定はtinted-glassの固定トークンで、枠・本体・選択色が単一ティントから
-        // 派生する。有効化しても変わるのはMaterial部品の色ロールだけであり、
-        // ガラスの面は固定トークンのままになる(設定画面にもその旨を表示)。
-        if (AppPreferences.dynamicColor) {
-            DynamicColors.applyToActivitiesIfAvailable(this)
+        // Material部品の色ロールもテーマカラーへ追従させる(5.5.26)。
+        // Dynamic Color設定がオンなら壁紙色を優先し、オフでテーマカラーが
+        // 既定以外なら、その色を種にしたcontent-based Dynamic Colorを使う
+        // (API 31未満では効かないため、部品はGlassTheme側で直接塗る)。
+        // ガラス面・背景・選択状態はAccentPaletteで全API水準に反映する。
+        when {
+            AppPreferences.dynamicColor ->
+                DynamicColors.applyToActivitiesIfAvailable(this)
+            !AppPreferences.isDefaultAccent ->
+                DynamicColors.applyToActivitiesIfAvailable(
+                    this,
+                    DynamicColorsOptions.Builder()
+                        .setContentBasedSource(AppPreferences.accentColor)
+                        .build()
+                )
         }
 
         // Shizukuのバインダーが (再)接続された際のログ用リスナー。
