@@ -5,112 +5,212 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-<LinearLayout
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/bg_base">
-
-    <!-- ヘッダー(chrome): ツールバー + ステータス + パンくずナビ を1枚のガラス質感パネルにまとめる。
-         各行を個別の灰色ボックスに分割しない(anti-Bento)。境界線ではなく
-         下端の淡いエッジハイライトのみで本体コンテンツと区切る。 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="@color/content_surface">
+        android:background="@drawable/bg_environment">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/toolbar"
-            android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            android:background="@android:color/transparent"
-            android:titleTextColor="@color/text_on_chrome"
-            app:title="@string/app_name" />
-
-        <TextView
-            android:id="@+id/statusBar"
+        <!-- ヘッダー: 左端に戻る矢印、現在のフォルダ名(件数付き)を大きく、
+             下に親パス、タイトル領域右下にストレージ切替の小さい三角。
+             右側は検索/グリッド/ハンバーガーの3つ(メニュー側で構成)。
+             現在名+親パスの2行で現在地を示し、直下の小さいパンくずで祖先へ跳べる -->
+        <LinearLayout
+            android:id="@+id/headerPanel"
+            android:tag="glass_chrome"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="4dp"
-            android:textSize="12sp"
-            android:textColor="@color/text_on_chrome"
-            android:alpha="0.85"
-            android:text="モード: 通常権限" />
+            android:orientation="vertical"
+            android:background="@drawable/bg_chrome_glass">
 
-        <!-- パンくずナビ(タップで任意階層へ直接移動できる) -->
-        <HorizontalScrollView
+            <com.google.android.material.appbar.MaterialToolbar
+                android:id="@+id/toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:background="@android:color/transparent"
+                android:titleTextColor="@color/text_on_chrome"
+                app:contentInsetStart="0dp"
+                app:contentInsetStartWithNavigation="0dp">
+
+                <!-- タイトル領域: フォルダ名+親パス。タップでストレージ切替 -->
+                <FrameLayout
+                    android:id="@+id/headerTitleArea"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="ストレージを切り替え">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingEnd="18dp">
+
+                        <TextView
+                            android:id="@+id/headerTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="24sp"
+                            android:textColor="@color/text_on_chrome"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <TextView
+                            android:id="@+id/headerParentPath"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="15sp"
+                            android:textColor="@color/text_secondary"
+                            android:maxLines="1"
+                            android:ellipsize="start" />
+                    </LinearLayout>
+
+                    <!-- ストレージ切替の三角(タイトル領域の右下) -->
+                    <TextView
+                        android:id="@+id/storageTriangle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|end"
+                        android:text="◢"
+                        android:textSize="11sp"
+                        android:textColor="@color/text_secondary" />
+                </FrameLayout>
+            </com.google.android.material.appbar.MaterialToolbar>
+
+            <!-- 小さめのパンくず: 祖先階層への直接ジャンプ用。横スクロールで
+                 深い階層でも崩れず、ルート時も高さを保ってレイアウトシフトを避ける -->
+            <HorizontalScrollView
+                android:id="@+id/breadcrumbScroll"
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:scrollbars="none"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:clipToPadding="false"
+                android:fadingEdge="horizontal"
+                android:requiresFadingEdge="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/breadcrumbBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:paddingEnd="12dp"
+                    android:gravity="center_vertical" />
+            </HorizontalScrollView>
+
+            <!-- 情報行: 特権モード等の誤認防止のため、通常権限以外でのみ出す -->
+            <TextView
+                android:id="@+id/statusBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp"
+                android:paddingBottom="4dp"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/fileListView"
+                android:tag="glass_content"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_content"
+                android:clipToPadding="false"
+                android:paddingBottom="96dp" />
+
+            <!-- 空状態(空フォルダ/検索結果なし/隠しファイルのみ) -->
+            <TextView
+                android:id="@+id/emptyView"
+                android:tag="glass_glow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:padding="32dp"
+                android:gravity="center"
+                android:textSize="14sp"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone" />
+
+            <!-- 読み込み中は一覧の上に重ねる(表示切替で一覧がずれない) -->
             <LinearLayout
-                android:id="@+id/breadcrumbContainer"
+                android:id="@+id/loadingOverlay"
+                android:tag="glass_glow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top"
+                android:orientation="vertical"
+                android:background="@color/glass_wide"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/loadingIndicator"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:indeterminate="true" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/loadingText"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="6dp"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
+
+                    <!-- 処理キャンセル(5.8.0機能)。貼り付け等の実行中のみ表示する -->
+                    <Button
+                        android:id="@+id/loadingCancel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="キャンセル"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 新規作成の主要な導線。ピッカー時は保存確定/複数選択確定に切り替わる -->
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/fabCreate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="10dp" />
-        </HorizontalScrollView>
+                android:layout_gravity="bottom|end"
+                android:layout_margin="20dp"
+                android:contentDescription="@string/action_new"
+                app:srcCompat="@drawable/ic_add"
+                app:tint="@color/on_accent"
+                app:backgroundTint="@color/chrome_tint" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/chrome_edge_highlight" />
+        </FrameLayout>
 
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/loadingIndicator"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:indeterminate="true"
-        android:visibility="gone" />
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/fileListView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/content_surface" />
-
-        <!-- 新規作成の主要な導線。ファイル操作アプリで最も頻繁に使われる操作の一つなので、
-             オーバーフローメニューの奥に埋めず、常に手の届く位置に固定表示する
-             (要所を光・影ではっきり立たせる、という原則1の例外にあたる要素)。 -->
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fabCreate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|end"
-            android:layout_margin="20dp"
-            android:contentDescription="@string/action_new_folder"
-            app:srcCompat="@drawable/ic_add"
-            app:tint="@android:color/white"
-            app:backgroundTint="@color/chrome_tint" />
-
-    </FrameLayout>
-
-</LinearLayout>
-
-    <!-- クイックアクセス用のナビゲーションドロワー。
-         Amaze File Manager / Material Files / AOSP DocumentsUI と同様、
-         「よく使う場所」への導線をオーバーフローメニューの奥に埋めず、
-         スワイプ or ハンバーガーアイコンでいつでも開けるようにする。
-         メニュー項目はコードから動的に組み立てる(SAFブックマーク等が
-         実行時に増減するため、静的なmenu XMLではなくNavigationView#getMenu()
-         を直接操作する)。 -->
+    <!-- 右メニュー: 右上のハンバーガーから右端より出る。
+         旧オーバーフロー操作とクイックアクセスを集約。項目はコードから動的に組み立てる -->
     <com.google.android.material.navigation.NavigationView
         android:id="@+id/navigationView"
-        android:layout_width="wrap_content"
+        android:layout_width="300dp"
         android:layout_height="match_parent"
-        android:layout_gravity="start"
-        android:background="@color/content_surface"
-        app:headerLayout="@layout/nav_header_main" />
+        android:layout_gravity="end"
+        android:tag="glass_drawer"
+        android:background="@drawable/bg_drawer_glass"
+        app:headerLayout="@layout/nav_header_main"
+        app:itemTextColor="@color/text_primary"
+        app:itemIconTint="@color/text_secondary" />
 
 </androidx.drawerlayout.widget.DrawerLayout>

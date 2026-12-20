@@ -1,18 +1,52 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      tinted-glass-ui-philosophy: ティントは単一トークンから派生させるため、
+      既定の青では固定パレットを使う。テーマカラーを変えた場合は
+      AccentPaletteが枠・本体・背景・選択色まで派生させ、Material部品も
+      content-based Dynamic Color(API 31+)と直接の塗り替えで追従する。
+      Dynamic Color設定がオンなら壁紙色を優先する。
+      色ロールには半透明色を入れず、不透明等価色を使う。
+    -->
     <style name="Theme.PrivFileManager" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">@color/content_surface</item>
-        <item name="android:windowBackground">@color/bg_base</item>
+        <item name="android:statusBarColor">@color/glass_standard_opaque</item>
+        <item name="android:navigationBarColor">@color/bg_base</item>
+        <item name="android:windowBackground">@drawable/bg_environment</item>
         <item name="colorPrimary">@color/chrome_tint</item>
-        <item name="colorOnPrimary">@android:color/black</item>
-        <item name="colorPrimaryContainer">@color/state_selected</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorPrimaryContainer">@color/glass_wide_opaque</item>
         <item name="colorOnPrimaryContainer">@color/text_primary</item>
+        <item name="colorSecondary">@color/chrome_tint</item>
+        <item name="colorOnSecondary">@color/on_accent</item>
         <item name="colorSecondaryContainer">@color/surface_variant</item>
-        <item name="colorSurface">@color/content_surface</item>
+        <item name="colorOnSecondaryContainer">@color/text_primary</item>
+        <item name="colorSurface">@color/content_surface_opaque</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorSurfaceVariant">@color/surface_variant</item>
-        <item name="colorOutline">@color/chrome_edge_highlight</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/color_outline</item>
+        <item name="colorError">@color/danger</item>
+        <item name="colorSurfaceInverse">@color/inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/inverse_primary</item>
         <item name="colorControlHighlight">@color/state_pressed</item>
         <item name="elevationOverlayEnabled">false</item>
+        <!-- 角丸はサイズに比例させず固定値(小4dp/中6dp/大8dp) -->
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.PrivFm.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.PrivFm.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.PrivFm.Large</item>
+    </style>
+
+    <style name="ShapeAppearance.PrivFm.Small" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+    <style name="ShapeAppearance.PrivFm.Medium" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">6dp</item>
+    </style>
+    <style name="ShapeAppearance.PrivFm.Large" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
     </style>
 </resources>

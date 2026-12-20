@@ -37,7 +37,13 @@ object NaturalOrderComparator : Comparator<String> {
                 i = si
                 j = sj
             } else {
-                if (ca != cb) return ca.compareTo(cb)
+                if (ca != cb) {
+                    // ロケールに沿った比較(かな・アクセント等)。数字部分は上で自然順処理済み
+                    val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
+                        .apply { strength = java.text.Collator.SECONDARY }
+                    val cmp = collator.compare(ca.toString(), cb.toString())
+                    return if (cmp != 0) cmp else ca.compareTo(cb)
+                }
                 i++
                 j++
             }
@@ -47,12 +53,23 @@ object NaturalOrderComparator : Comparator<String> {
 }
 
 fun sortEntries(entries: List<FileEntry>, mode: SortMode, ascending: Boolean = true): List<FileEntry> {
+    val byName = Comparator<FileEntry> { x, y ->
+        NaturalOrderComparator.compare(
+            x.name.lowercase(java.util.Locale.ROOT),
+            y.name.lowercase(java.util.Locale.ROOT)
+        )
+    }
+    // 同値のときは名前順を二次キーにして、並びが不安定に見えないようにする
     val comparator: Comparator<FileEntry> = when (mode) {
-        SortMode.NAME -> Comparator { x, y -> NaturalOrderComparator.compare(x.name.lowercase(), y.name.lowercase()) }
-        SortMode.SIZE -> compareBy { it.sizeBytes }
-        SortMode.TYPE -> compareBy { it.name.substringAfterLast('.', "").lowercase() }
-        SortMode.DATE_MODIFIED -> compareBy { it.lastModifiedMillis }
-        SortMode.OWNER -> compareBy { it.owner.lowercase() }
+        SortMode.NAME -> byName
+        SortMode.SIZE -> compareBy<FileEntry> { it.sizeBytes }.then(byName)
+        SortMode.TYPE -> compareBy<FileEntry> {
+            it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+        }.then(byName)
+        SortMode.DATE_MODIFIED -> compareBy<FileEntry> { it.lastModifiedMillis }.then(byName)
+        SortMode.OWNER -> compareBy<FileEntry> {
+            it.owner.lowercase(java.util.Locale.ROOT)
+        }.then(byName)
     }
     val dirFirst = compareByDescending<FileEntry> { it.isDirectory }
     val finalComparator = if (ascending) dirFirst.thenComparing(comparator) else dirFirst.thenComparing(comparator.reversed())

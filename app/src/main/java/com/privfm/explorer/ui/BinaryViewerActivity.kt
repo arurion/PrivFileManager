@@ -12,6 +12,7 @@ import com.privfm.explorer.databinding.ActivityBinaryViewerBinding
 import com.privfm.explorer.fs.FileTypeDetector
 import com.privfm.explorer.fs.PrivilegedFileSystem
 import com.privfm.explorer.shell.ShellManager
+import com.privfm.explorer.util.GlassTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,18 +31,22 @@ class BinaryViewerActivity : AppCompatActivity() {
     private var runAsPackage: String? = null
 
     private var currentOffset: Long = 0L
-    private var fileTotalSize: Long = 0L
+    private var fileTotalSize: Long = -1L
+    private var loadGeneration: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityBinaryViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        GlassTheme.apply(this)
         setSupportActionBar(binding.binaryToolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         path = intent.getStringExtra(TextEditorActivity.EXTRA_PATH) ?: ""
         runAsPackage = intent.getStringExtra(TextEditorActivity.EXTRA_RUN_AS_PACKAGE)
         supportActionBar?.title = path.substringAfterLast('/')
+        // 題名Viewは設定時に作られるため、設定後にハローを付ける(5.5.23)
+        com.privfm.explorer.util.GlassTheme.applyOnGlassText(binding.binaryToolbar)
         binding.binaryInfoView.text = getString(R.string.warn_binary_file)
 
         binding.btnPrevChunk.setOnClickListener {
@@ -51,7 +56,13 @@ class BinaryViewerActivity : AppCompatActivity() {
             if (currentOffset + HEX_PREVIEW_BYTES < fileTotalSize) loadHexChunk(currentOffset + HEX_PREVIEW_BYTES)
         }
 
-        loadHexChunk(0L)
+        val restoredOffset = savedInstanceState?.getLong(STATE_OFFSET) ?: 0L
+        loadHexChunk(restoredOffset)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(STATE_OFFSET, currentOffset)
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -77,34 +88,50 @@ class BinaryViewerActivity : AppCompatActivity() {
      * 「前へ/次へ」ボタンで、巨大ファイルでもメモリに全体を載せずに少しずつ閲覧できる。
      */
     private fun loadHexChunk(offset: Long) {
+        val generation = ++loadGeneration
+        binding.btnPrevChunk.isEnabled = false
+        binding.btnNextChunk.isEnabled = false
         lifecycleScope.launch(Dispatchers.IO) {
             val fs = PrivilegedFileSystem(ShellManager.current(), runAsPackage)
-            if (fileTotalSize == 0L) {
-                fileTotalSize = fs.fileSize(path).getOrDefault(0L)
+            if (fileTotalSize < 0L) {
+                fileTotalSize = fs.fileSize(path).getOrDefault(-1L)
             }
             val result = fs.readRange(path, offset, HEX_PREVIEW_BYTES)
             withContext(Dispatchers.Main) {
-                result.onSuccess {
+                if (generation != loadGeneration) return@withContext
+                result.onSuccess { bytes ->
                     currentOffset = offset
-                    binding.hexDumpView.text = FileTypeDetector.hexDump(it, baseOffset = offset)
-                    updateInfoAndButtons()
+                    binding.hexDumpView.text = if (bytes.isEmpty()) {
+                        "(空のファイル)"
+                    } else {
+                        FileTypeDetector.hexDump(bytes, baseOffset = offset)
+                    }
+                    updateInfoAndButtons(bytes.size)
                 }.onFailure {
+                    updateInfoAndButtons(0)
                     Toast.makeText(this@BinaryViewerActivity, "読み込み失敗: ${it.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    private fun updateInfoAndButtons() {
+    private fun updateInfoAndButtons(chunkBytes: Int) {
         val baseInfo = getString(R.string.warn_binary_file)
-        val end = minOf(currentOffset + HEX_PREVIEW_BYTES, fileTotalSize)
-        binding.binaryInfoView.text = if (fileTotalSize > 0) {
-            "$baseInfo (${formatSize(currentOffset)} 〜 ${formatSize(end)} / 全 ${formatSize(fileTotalSize)})"
-        } else {
-            baseInfo
+        binding.binaryInfoView.text = when {
+            fileTotalSize > 0 -> {
+                val end = minOf(currentOffset + HEX_PREVIEW_BYTES, fileTotalSize)
+                "$baseInfo (${formatSize(currentOffset)} 〜 ${formatSize(end)} / 全 ${formatSize(fileTotalSize)})"
+            }
+            fileTotalSize == 0L -> "$baseInfo (空のファイル)"
+            else -> "$baseInfo (${formatSize(currentOffset)} から表示中・全体サイズ不明)"
         }
         binding.btnPrevChunk.isEnabled = currentOffset > 0
-        binding.btnNextChunk.isEnabled = currentOffset + HEX_PREVIEW_BYTES < fileTotalSize
+        binding.btnNextChunk.isEnabled = if (fileTotalSize >= 0) {
+            currentOffset + HEX_PREVIEW_BYTES < fileTotalSize
+        } else {
+            // サイズ不明でも、満杯のチャンクが読めたら次がある可能性がある
+            chunkBytes >= HEX_PREVIEW_BYTES
+        }
     }
 
     private fun formatSize(bytes: Long): String {
@@ -113,7 +140,7 @@ class BinaryViewerActivity : AppCompatActivity() {
         var value = bytes.toDouble()
         var i = -1
         while (value >= 1024 && i < units.size - 1) { value /= 1024; i++ }
-        return if (i < 0) "${bytes}B" else String.format("%.1f%s", value, units[i])
+        return if (i < 0) "${bytes}B" else String.format(java.util.Locale.ROOT, "%.1f%s", value, units[i])
     }
 
     private fun confirmForceOpenAsText() {
@@ -130,9 +157,11 @@ class BinaryViewerActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     companion object {
         private const val HEX_PREVIEW_BYTES = 8192
+        private const val STATE_OFFSET = "state_offset"
     }
 }

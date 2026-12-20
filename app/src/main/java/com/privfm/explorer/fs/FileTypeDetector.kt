@@ -94,17 +94,78 @@ object FileTypeDetector {
         return suspicious.toDouble() / bytes.size > 0.10
     }
 
-    /** 先頭バイトを検査し、テキストとして安全に開けるかを総合判定する */
+    /**
+     * 先頭バイトを検査し、テキストとして安全に開けるかを総合判定する。
+     * 既知のテキスト拡張子でも、中身がバイナリなら破損保存を防ぐため開かない。
+     * UTF-16(BOM付き)はエディタ側で文字コードを保持して開けるため許可する。
+     */
     fun shouldOpenAsText(fileName: String, headBytes: ByteArray): Boolean {
+        if (isUtf16WithBom(headBytes)) return kindByExtension(fileName) != Kind.BINARY
         return when (kindByExtension(fileName)) {
-            Kind.TEXT -> true
+            Kind.TEXT -> !looksLikeBinary(headBytes)
             Kind.BINARY -> false
             Kind.UNKNOWN -> !looksLikeBinary(headBytes)
         }
     }
 
+    fun isUtf16WithBom(bytes: ByteArray): Boolean =
+        bytes.size >= 2 &&
+            ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) ||
+                (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+
+
+    /** マジックナンバーによる実フォーマット判定 */
+    enum class Detected {
+        ZIP, SEVEN_Z, RAR, GZIP, BZIP2, XZ, TAR, PDF, PNG, JPEG, GIF, WEBP,
+        MP4, MP3, OGG, ELF, SQLITE, TEXT, BINARY, UNKNOWN
+    }
+
+    fun detectByMagic(head: ByteArray): Detected {
+        fun starts(vararg bytes: Int): Boolean =
+            head.size >= bytes.size && bytes.indices.all { (head[it].toInt() and 0xFF) == bytes[it] }
+        fun ascii(offset: Int, text: String): Boolean =
+            head.size >= offset + text.length &&
+                text.indices.all { head[offset + it] == text[it].code.toByte() }
+        return when {
+            starts(0x50, 0x4B, 0x03, 0x04) || starts(0x50, 0x4B, 0x05, 0x06) ||
+                starts(0x50, 0x4B, 0x07, 0x08) -> Detected.ZIP
+            starts(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> Detected.SEVEN_Z
+            ascii(0, "Rar!") -> Detected.RAR
+            starts(0x1F, 0x8B) -> Detected.GZIP
+            ascii(0, "BZh") -> Detected.BZIP2
+            starts(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> Detected.XZ
+            ascii(257, "ustar") -> Detected.TAR
+            ascii(0, "%PDF") -> Detected.PDF
+            starts(0x89, 0x50, 0x4E, 0x47) -> Detected.PNG
+            starts(0xFF, 0xD8, 0xFF) -> Detected.JPEG
+            ascii(0, "GIF8") -> Detected.GIF
+            ascii(0, "RIFF") && ascii(8, "WEBP") -> Detected.WEBP
+            ascii(4, "ftyp") -> Detected.MP4
+            ascii(0, "ID3") || starts(0xFF, 0xFB) -> Detected.MP3
+            ascii(0, "OggS") -> Detected.OGG
+            starts(0x7F, 0x45, 0x4C, 0x46) -> Detected.ELF
+            ascii(0, "SQLite format 3") -> Detected.SQLITE
+            head.isEmpty() -> Detected.TEXT
+            looksLikeBinary(head) -> Detected.BINARY
+            else -> Detected.TEXT
+        }
+    }
+
+    fun archiveFormatFor(detected: Detected, fileName: String): ArchiveUtil.Format? =
+        when (detected) {
+            Detected.ZIP -> ArchiveUtil.Format.ZIP
+            Detected.SEVEN_Z -> ArchiveUtil.Format.SEVEN_Z
+            Detected.RAR -> ArchiveUtil.Format.RAR
+            Detected.TAR -> ArchiveUtil.Format.TAR
+            Detected.GZIP -> ArchiveUtil.Format.TAR_GZ
+            Detected.BZIP2 -> ArchiveUtil.Format.TAR_BZ2
+            Detected.XZ -> ArchiveUtil.Format.TAR_XZ
+            else -> ArchiveUtil.detectFormat(fileName)
+        }
+
     /** 古典的な hexdump -C 風の整形 (16byte/行、アドレス + hex + ASCII) */
     fun hexDump(bytes: ByteArray, bytesPerLine: Int = 16, baseOffset: Long = 0L): String {
+        require(bytesPerLine > 0) { "bytesPerLine must be positive" }
         val sb = StringBuilder()
         var offset = 0
         while (offset < bytes.size) {

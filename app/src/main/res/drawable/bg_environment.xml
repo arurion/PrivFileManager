@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 環境光: 左上から光が当たる緩やかなグラデーション。半透明の枠・本体の
+     透明度の段差はこの背景との重なりで見える -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="@color/bg_gradient_start"
+                android:centerColor="@color/bg_gradient_mid"
+                android:endColor="@color/bg_gradient_end"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

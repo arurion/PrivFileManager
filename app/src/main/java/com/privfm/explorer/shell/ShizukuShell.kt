@@ -3,8 +3,6 @@ package com.privfm.explorer.shell
 
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.lang.reflect.Method
 
 /**
@@ -52,17 +50,8 @@ object ShizukuShell : ShellExecutor {
         return try {
             val process = newShizukuProcess(arrayOf("sh", "-c", command))
                 ?: return ShellResult(-1, "", "Shizukuプロセスの生成に失敗しました")
-
-            if (stdinBase64 != null) {
-                process.outputStream.use { it.write(stdinBase64.toByteArray(Charsets.US_ASCII)) }
-            } else {
-                process.outputStream.close()
-            }
-
-            val stdout = BufferedReader(InputStreamReader(process.inputStream)).readText()
-            val stderr = BufferedReader(InputStreamReader(process.errorStream)).readText()
-            val exit = process.waitFor()
-            ShellResult(exit, stdout, stderr)
+            // stdin/stdout/stderrの並行処理はNormalShellと共通化する(パイプ詰まり防止)
+            NormalShell.runProcess(process, stdinBase64)
         } catch (e: Exception) {
             ShellResult(-1, "", e.message ?: "Shizuku実行エラー")
         }

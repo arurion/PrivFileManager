@@ -43,7 +43,7 @@ object RunningAppsHelper {
 
             // パッケージ名らしきもの(ドットを含み、プロセスサフィックス ":xxx" を除去)のみ採用
             val pkg = name.substringBefore(':')
-            if (!pkg.contains('.')) continue
+            if (!ShellQuote.isValidPackageName(pkg)) continue
             if (!seen.add(pkg)) continue
 
             apps.add(RunningApp(pkg, pid))

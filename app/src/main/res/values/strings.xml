@@ -2,7 +2,7 @@
     <string name="app_name">PrivFileManager</string>
     <string name="menu_request_shizuku">Shizuku権限を要求</string>
     <string name="menu_root">Root状態を確認</string>
-    <string name="menu_app_data">debuggableアプリのデータを開く</string>
+    <string name="menu_app_data">debuggableアプリのデータ</string>
     <string name="menu_settings">設定</string>
     <string name="action_save">保存</string>
     <string name="up_directory">.. (上へ)</string>
@@ -10,6 +10,7 @@
     <string name="warn_binary_file">バイナリファイルの可能性があります。破損を防ぐためhexビューで表示しています。</string>
     <string name="action_search">検索</string>
     <string name="action_sort">並び替え</string>
+    <string name="action_new">新規作成</string>
     <string name="action_new_folder">新規フォルダ</string>
     <string name="action_new_file">新規ファイル</string>
     <string name="action_paste">貼り付け</string>
@@ -27,6 +28,5 @@
     <string name="action_change_permissions">パーミッションを変更</string>
     <string name="action_jump_foreground_app">実行中のアプリのデータを開く</string>
     <string name="action_open_termux">Termuxで開く</string>
-    <string name="documents_provider_summary">内部ストレージ</string>
     <string name="action_find">検索</string>
 </resources>

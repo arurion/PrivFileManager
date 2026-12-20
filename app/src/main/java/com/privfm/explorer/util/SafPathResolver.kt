@@ -50,8 +50,11 @@ object SafPathResolver {
         val volumeId = split[0]
         val relativePath = split[1]
 
+        // 相対パスに .. が含まれる場合はボリューム外を指すため受け付けない
+        val segments = relativePath.split('/').filter { it.isNotEmpty() && it != "." }
+        if (segments.any { it == ".." }) return null
         val volumeRoot = resolveVolumeRoot(context, volumeId) ?: return null
-        return if (relativePath.isEmpty()) volumeRoot else "$volumeRoot/$relativePath"
+        return if (segments.isEmpty()) volumeRoot else "$volumeRoot/${segments.joinToString("/")}"
     }
 
     /** ボリュームID("primary"や"1234-5678"等)から、実際のマウントポイントを特定する */
@@ -82,7 +85,10 @@ object SafPathResolver {
         } catch (e: Exception) {
             // StorageManager側で失敗しても、下の推測ロジックにフォールバックする
         }
+        // 実在を確認できない推測パスで壊れたブックマークを作らない。
+        // ボリュームIDにパス区切りが混ざる場合も受け付けない。
+        if (volumeId.contains('/') || volumeId.contains("..")) return null
         val guess = File("/storage/$volumeId")
-        return if (guess.exists()) guess.absolutePath else "/storage/$volumeId"
+        return if (guess.exists()) guess.absolutePath else null
     }
 }

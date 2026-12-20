@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 標準クローム(ヘッダー): ティントalpha約0.34 + 上部の光沢 + 上端ハイライト + 下端の縁 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_standard" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/glass_sheen_top"
+                android:centerColor="@color/glass_sheen_bottom"
+                android:endColor="@color/glass_sheen_bottom"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:height="1dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/chrome_edge_highlight" />
+        </shape>
+    </item>
+    <item android:height="1dp" android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/chrome_edge" />
+        </shape>
+    </item>
+</layer-list>
