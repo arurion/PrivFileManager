@@ -88,6 +88,9 @@ object SettingsUi {
             Category.PERMISSION -> buildPermission(c, container)
             Category.OTHER -> buildOther(c, container)
         }
+        // 設定の項目名・値・見出しはガラス上の短い文字として
+        // ハローを付ける。長文注記(note)はno_glowで除外(5.5.23)
+        GlassTheme.applyOnGlassText(container)
         return ScrollView(context).apply {
             tag = "glass_content"
             setBackgroundResource(R.drawable.bg_content)
@@ -164,6 +167,7 @@ object SettingsUi {
 
     private fun note(c: Ctx, parent: LinearLayout, text: String) {
         parent.addView(TextView(c.context).apply {
+            tag = "no_glow" // 長文注記にはグロー付けない(SKILL 4-6)
             this.text = text
             textSize = 12f
             setTextColor(c.color(R.color.text_secondary))
@@ -864,6 +868,7 @@ object SettingsUi {
             }
         )
         val statusView = TextView(c.context).apply {
+            tag = "no_glow"
             text = c.actions.adbStatusText()
             textSize = 12f
             setTextColor(c.color(R.color.text_secondary))

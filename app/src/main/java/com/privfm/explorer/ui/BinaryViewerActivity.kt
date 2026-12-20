@@ -45,6 +45,8 @@ class BinaryViewerActivity : AppCompatActivity() {
         path = intent.getStringExtra(TextEditorActivity.EXTRA_PATH) ?: ""
         runAsPackage = intent.getStringExtra(TextEditorActivity.EXTRA_RUN_AS_PACKAGE)
         supportActionBar?.title = path.substringAfterLast('/')
+        // 題名Viewは設定時に作られるため、設定後にハローを付ける(5.5.23)
+        com.privfm.explorer.util.GlassTheme.applyOnGlassText(binding.binaryToolbar)
         binding.binaryInfoView.text = getString(R.string.warn_binary_file)
 
         binding.btnPrevChunk.setOnClickListener {
@@ -155,6 +157,7 @@ class BinaryViewerActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     companion object {

@@ -78,6 +78,7 @@ class TextEditorActivity : AppCompatActivity() {
                         .setNegativeButton("破棄して閉じる") { _, _ -> finish() }
                         .setNeutralButton("キャンセル", null)
                         .show()
+                        .also { GlassTheme.applyToDialog(it) }
                 } else {
                     finish()
                 }
@@ -157,6 +158,9 @@ class TextEditorActivity : AppCompatActivity() {
             State.FAILED -> "読み込み失敗"
             State.READY -> if (dirty) "未保存の変更があります" else null
         }
+        // 題名・副題のViewは設定時に作られるため、設定後に
+        // ハローを付け直す(5.5.23)
+        com.privfm.explorer.util.GlassTheme.applyOnGlassText(binding.editorToolbar)
     }
 
     private fun applyState() {
@@ -407,6 +411,7 @@ class TextEditorActivity : AppCompatActivity() {
             )
             .setPositiveButton("OK", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun formatSize(bytes: Long): String {

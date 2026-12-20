@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.privfm.explorer.R
 import com.privfm.explorer.fs.ShellQuote
+import com.privfm.explorer.util.GlassTheme
 
 /**
  * 小さめのパンくず行。ヘッダーの現在名＋親パス表示はそのままに、
@@ -96,6 +97,9 @@ object Breadcrumb {
                 }
             })
         }
+        // パンくずはヘッダー(ガラス枠)上の短い文字。動的生成のため
+        // ここでハローを付ける(5.5.23)
+        GlassTheme.applyOnGlassText(container)
         // 深い階層では現在地（末尾）が見える位置まで寄せる。
         // レイアウト確定前だとスクロール量が決まらないため、確定時にも寄せる
         scroll.post { scroll.fullScroll(HorizontalScrollView.FOCUS_RIGHT) }

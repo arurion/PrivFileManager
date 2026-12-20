@@ -329,6 +329,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("後で", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun ensureNotificationPermission() {
@@ -397,6 +398,16 @@ class MainActivity : AppCompatActivity() {
             val searchItem = menu.findItem(R.id.action_search)
             searchMenuItem = searchItem
             val searchView = searchItem?.actionView as? SearchView
+            // 検索欄もヘッダー(ガラス枠)上の短い文字(5.5.23)
+            searchView?.findViewById<android.widget.TextView>(
+                androidx.appcompat.R.id.search_src_text
+            )?.let {
+                if (com.privfm.explorer.util.AppPreferences.glassMode ==
+                    com.privfm.explorer.util.GlassMode.ADVANCED
+                ) {
+                    com.privfm.explorer.util.GlassTheme.applyCaptionGlow(it)
+                }
+            }
             searchView?.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String?): Boolean = true
                 override fun onQueryTextChange(newText: String?): Boolean {
@@ -1037,6 +1048,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("選択された場所の実際の保存先を特定できませんでした。お使いの端末では、この方法での外部ストレージ追加に対応していない可能性があります。")
                 .setPositiveButton("OK", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
             return@registerForActivityResult
         }
         val input = makeInputField(resolvedPath.substringAfterLast('/'), "ブックマーク名")
@@ -1052,6 +1064,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     /** ラベルと余白のある入力欄を作る(素のEditTextを直接ダイアログへ入れない) */
@@ -1089,6 +1102,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     /**
@@ -1135,6 +1149,7 @@ class MainActivity : AppCompatActivity() {
                         startActivity(intent)
                     }
                     .show()
+                    .also { GlassTheme.applyToDialog(it) }
             }
         }
     }
@@ -1245,6 +1260,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
 
@@ -1322,6 +1338,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     // ---- 複数選択・クリップボード・圧縮 ----
@@ -1471,6 +1488,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 16, 48, 0)
         }
         layout.addView(android.widget.TextView(this).apply {
+            tag = "no_glow" // ダイアログ本文相当の長文
             text = "${item.name} は既に存在します。どうしますか?"
         })
         val applyAllCheck = android.widget.CheckBox(this).apply {
@@ -1492,6 +1510,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("スキップ") { _, _ -> choose(ConflictAction.SKIP) }
             .setOnCancelListener { done(decisions, true) }
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun executePaste(
@@ -1519,6 +1538,7 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("中止する") { _, _ -> doCancel() }
                     .setNegativeButton("続ける", null)
                     .show()
+                    .also { GlassTheme.applyToDialog(it) }
             } else {
                 doCancel()
             }
@@ -1699,6 +1719,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("削除") { _, _ -> performDelete() }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     /** 圧縮先として選べる形式(RARはライセンス上、展開専用のため含めない) */
@@ -1756,7 +1777,10 @@ class MainActivity : AppCompatActivity() {
             visibility = android.view.View.GONE
         }
         val splitButton = android.widget.Button(this)
-        val noteView = android.widget.TextView(this).apply { textSize = 12f }
+        val noteView = android.widget.TextView(this).apply {
+            tag = "no_glow" // 長文注記
+            textSize = 12f
+        }
         fun extOf(format: ArchiveUtil.Format) = when (format) {
             ArchiveUtil.Format.ZIP -> ".zip"
             ArchiveUtil.Format.SEVEN_Z -> ".7z"
@@ -1816,6 +1840,7 @@ class MainActivity : AppCompatActivity() {
                     formatButton.text = "形式: ${formatLabels[which]}"
                     refreshCascade()
                 }.show()
+                .also { GlassTheme.applyToDialog(it) }
         }
         levelButton.setOnClickListener {
             val levels = listOf("標準" to -1, "無圧縮(Store)" to 0, "最速" to 1,
@@ -1826,6 +1851,7 @@ class MainActivity : AppCompatActivity() {
                     selectedLevel = levels[which].second
                     refreshCascade()
                 }.show()
+                .also { GlassTheme.applyToDialog(it) }
         }
         encryptionButton.setOnClickListener {
             val options = if (selectedFormat == ArchiveUtil.Format.ZIP) {
@@ -1846,6 +1872,7 @@ class MainActivity : AppCompatActivity() {
                     selectedEncryption = options[which].second
                     refreshCascade()
                 }.show()
+                .also { GlassTheme.applyToDialog(it) }
         }
         splitButton.setOnClickListener {
             val options = listOf(
@@ -1860,6 +1887,7 @@ class MainActivity : AppCompatActivity() {
                     selectedSplitBytes = options[which].second
                     refreshCascade()
                 }.show()
+                .also { GlassTheme.applyToDialog(it) }
         }
         layout.addView(formatButton)
         layout.addView(levelButton)
@@ -1918,6 +1946,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun startCompress(
@@ -1968,6 +1997,7 @@ class MainActivity : AppCompatActivity() {
                         .setPositiveButton("上書き") { _, _ -> onProceed() }
                         .setNegativeButton("キャンセル", null)
                         .show()
+                        .also { GlassTheme.applyToDialog(it) }
                 }
             }
         }
@@ -2129,6 +2159,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("キャンセル", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
         })
         actions.add("パスワード付きで展開…" to {
             promptArchivePassword { password -> startExtract(entry, currentPath, password) }
@@ -2157,6 +2188,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("OK") { _, _ -> onPassword(input.text.toString()) }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     /**
@@ -2221,6 +2253,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         .setPositiveButton("閉じる", null)
                         .show()
+                        .also { GlassTheme.applyToDialog(it) }
                 }.onFailure { error ->
                     if (password == null &&
                         (format == ArchiveUtil.Format.ZIP || format == ArchiveUtil.Format.SEVEN_Z)
@@ -2519,6 +2552,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 .setNegativeButton("キャンセル", null)
                                 .show()
+                                .also { GlassTheme.applyToDialog(it) }
                         } else {
                             finishCreateDocument(targetPath, truncate = false)
                         }
@@ -2527,6 +2561,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun finishCreateDocument(targetPath: String, truncate: Boolean) {
@@ -2581,6 +2616,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Hexビューアで確認") { _, _ -> openBinaryViewer(currentEntries.firstOrNull { it.name == name }?.path ?: return@setPositiveButton, runAsPackage) }
             .setNegativeButton("閉じる", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun formatSizeHuman(bytes: Long): String {
@@ -2624,6 +2660,7 @@ class MainActivity : AppCompatActivity() {
                 pendingEdit = null
             }
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     // ---- 長押しメニュー ----
@@ -2682,6 +2719,7 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("ダウンロードページを開く") { _, _ -> TermuxIntegration.openTermuxDownloadPage(this) }
                 .setNegativeButton("キャンセル", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
             return
         }
         if (!TermuxIntegration.hasRunCommandPermission(this)) {
@@ -2703,6 +2741,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("キャンセル", null)
                 .show()
+                .also { GlassTheme.applyToDialog(it) }
             return
         }
         try {
@@ -2777,6 +2816,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("削除") { _, _ -> performDelete() }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun renameEntry(entry: FileEntry) {
@@ -2814,6 +2854,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 .setNegativeButton("キャンセル", null)
                                 .show()
+                                .also { GlassTheme.applyToDialog(it) }
                             else -> performRename(entry, newPath, overwrite = false)
                         }
                     }
@@ -2821,6 +2862,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("キャンセル", null)
             .show()
+            .also { GlassTheme.applyToDialog(it) }
     }
 
     private fun performRename(entry: FileEntry, newPath: String, overwrite: Boolean) {

@@ -142,17 +142,12 @@ object GlassTheme {
                 drawable.setBackdropOrigin(x, y)
             }
         }
-        // タイトルとボタン(短いラベル)にハローを付ける。本文には付けない
-        decor?.findViewById<TextView>(android.R.id.title)?.let { applyCaptionGlow(it) }
-        val alert = dialog as? android.app.AlertDialog
-        if (alert != null) {
-            for (which in intArrayOf(
-                android.app.AlertDialog.BUTTON_POSITIVE,
-                android.app.AlertDialog.BUTTON_NEGATIVE,
-                android.app.AlertDialog.BUTTON_NEUTRAL
-            )) {
-                alert.getButton(which)?.let { applyCaptionGlow(it) }
-            }
+        // タイトル・ボタン・カスタム内容の短いラベル・選択肢に
+        // ハローを付ける。本文(message)と入力欄には付けない。
+        // 選択肢のViewは表示後に作られるためpostでも拾う(5.5.23)
+        if (decor != null) {
+            applyOnGlassText(decor)
+            decor.post { applyOnGlassText(decor) }
         }
     }
 
@@ -178,12 +173,12 @@ object GlassTheme {
      * 白文字では輪郭が膨らみやすいため、明色文字側のalphaは
      * 暗色文字側より一段抑える。
      *
-     * 5.5.22で濃さをGemini作HTMLプロトタイプの--halo
-     * (10px/.92+2px/.68の2層)寄りに上げた。2層の重なりは
-     * 文字際でほぼ不透明になるため、1層近似では既定100%の
-     * alphaを.92、半径を5dpとし、輪郭際の濃さを近づける。
-     * 半径は帯化した8dpより抑え、クリップ解除と合わせて
-     * 文字周辺だけが光る形を保つ。
+     * 5.5.22では半径5dp・alpha.92としたが、広く薄い光が
+     * モヤモヤして文字際の不透明度が足りないと評価された。
+     * CSSの2層は、10px/.92の広い層に2px/.68の濃い芯が重なり、
+     * 文字際ではほぼ不透明になる。1層近似では半径を絞る代わり
+     * alphaを上限まで上げ、芯の濃さを確保する(5.5.23)。
+     * 半径を絞る分、帯化も遠ざかる。
      *
      * 線引きは、見出しだけでなくガラス上の短い文字全般(ドロワーの
      * 操作ラベル・セクション見出し・メタ表示、パネルのラジオ/
@@ -237,13 +232,13 @@ object GlassTheme {
     }
 
     /**
-     * ハローの半径(dp)。既定100%で5dp、上限300%でも8dp。
-     * 以前は8dp×倍率(300%で24dp)で、影同士が融合して帯に
-     * なっていた。文字の輪郭に沿わせるため、伸びは平方根で
-     * 抑え、8dpで頭打ちにする。
+     * ハローの半径(dp)。既定100%で3.2dp、上限300%でも5.5dp。
+     * CSS 2層の濃い芯(2px)に寄せて半径を絞り、広く薄い
+     * モヤモヤではなく文字際の不透明な芯で読ませる(5.5.23)。
+     * 伸びは平方根で抑え、5.5dpで頭打ちにする。
      */
     internal fun captionGlowRadiusDp(haloScale: Float): Float =
-        (5f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(8f)
+        (3.2f * kotlin.math.sqrt(haloScale.coerceAtLeast(0f))).coerceAtMost(5.5f)
 
     /** 文字色が明色(白系)かどうか。知覚輝度で判定する */
     internal fun isLightTextColor(argb: Int): Boolean {
@@ -255,15 +250,16 @@ object GlassTheme {
 
     /**
      * ハローの色(ARGB)。文字色によらず白いグロー。
-     * 暗色文字の既定100%alphaはGemini作HTMLプロトタイプの
-     * --halo第1層(.92)に合わせ、明色文字は輪郭の膨らみを
-     * 避けて.85とする。強さは平方根で伸ばし、上限で
-     * 頭打ちにする(5.5.21は白.75/暗色シャドウ.80で
-     * 薄いと評価された)。
+     * CSSの2層(10px/.92+2px/.68)は文字際で重なってほぼ
+     * 不透明になるため、1層近似では既定100%のalphaを
+     * 暗色文字で1.00、明色文字でも.95まで上げ、半径を
+     * 絞った芯の不透明度を確保する(5.5.23。5.5.22の
+     * .92/.85+半径5dpはモヤモヤしすぎと評価された)。
+     * 強さは平方根で伸ばし、上限で頭打ちにする。
      */
     internal fun captionGlowArgb(lightText: Boolean, haloScale: Float): Int {
-        val base = if (lightText) 0xD9 else 0xEB
-        val cap = if (lightText) 0xEB else 0xF5
+        val base = if (lightText) 0xF2 else 0xFF
+        val cap = if (lightText) 0xFA else 0xFF
         val alpha = (base * kotlin.math.sqrt(haloScale.coerceAtLeast(0f)))
             .toInt().coerceIn(0, cap)
         return (alpha shl 24) or 0xFFFFFF
@@ -272,21 +268,34 @@ object GlassTheme {
     /**
      * [root]配下のTextView全てへハローを付ける(高度ガラスのときだけ)。
      * ドロワーメニューのように動的に組み直される短いラベル群向け。
-     * 長文本文を含む面には使わない。
+     * 入力欄(EditText)とダイアログ本文(message)、tag="no_glow"の
+     * 長文注記には付けない(5.5.23)。
      */
     fun applyOnGlassText(root: View) {
         if (AppPreferences.glassMode != GlassMode.ADVANCED) return
-        if (root is TextView) applyCaptionGlow(root)
+        if (root is TextView && root !is android.widget.EditText &&
+            root.id != android.R.id.message && root.tag != "no_glow"
+        ) {
+            applyCaptionGlow(root)
+        }
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) applyOnGlassText(root.getChildAt(i))
         }
     }
 
-    fun applyToView(view: View, mode: GlassMode) = applyToView(view, mode, inChrome = false)
+    fun applyToView(view: View, mode: GlassMode) =
+        applyToView(view, mode, inChrome = false, inGlow = false)
 
-    private fun applyToView(view: View, mode: GlassMode, inChrome: Boolean) {
+    private fun applyToView(
+        view: View, mode: GlassMode, inChrome: Boolean, inGlow: Boolean
+    ) {
         val chrome = inChrome || view.tag == "glass_chrome" || view.tag == "glass_drawer"
-        if (chrome && view is TextView) {
+        // glass_glow: 背景は変えず、配下の短い文字にだけハローを付ける
+        // (読み込み表示・空状態・前へ/次へ等。5.5.23)
+        val glow = inGlow || view.tag == "glass_glow"
+        if ((chrome || glow) && view is TextView &&
+            view !is android.widget.EditText && view.tag != "no_glow"
+        ) {
             // 枠・ドロワー上の文字は短いラベル全般にハローを付ける
             // (タイトル、親パス、パンくず、モード表示、操作ラベル等)。
             // 一覧のデータ行はchrome配下ではないので付かない
@@ -327,7 +336,7 @@ object GlassTheme {
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                applyToView(view.getChildAt(i), mode, chrome)
+                applyToView(view.getChildAt(i), mode, chrome, glow)
             }
         }
     }

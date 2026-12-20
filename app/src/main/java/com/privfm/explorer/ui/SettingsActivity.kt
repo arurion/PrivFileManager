@@ -183,6 +183,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun render(preserveScroll: Boolean = false) {
         supportActionBar?.title = category?.label ?: getString(R.string.menu_settings)
+        GlassTheme.applyOnGlassText(binding.settingsToolbar)
         val scrollY = if (preserveScroll) {
             (binding.settingsContainer.getChildAt(0) as? android.widget.ScrollView)?.scrollY ?: 0
         } else {

@@ -31,6 +31,7 @@ class AppDataBrowserActivity : AppCompatActivity() {
         setContentView(binding.root)
         GlassTheme.apply(this)
         setSupportActionBar(binding.appDataToolbar)
+        GlassTheme.applyOnGlassText(binding.appDataToolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.appListView.layoutManager = LinearLayoutManager(this)
 
